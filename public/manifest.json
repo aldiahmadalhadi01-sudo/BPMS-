@@ -1,0 +1,15 @@
+{
+  "short_name": "BPMS",
+  "name": "BPMS (Body & Paint Management System)",
+  "icons": [
+    {
+      "src": "favicon.svg",
+      "sizes": "192x192 512x512",
+      "type": "image/svg+xml"
+    }
+  ],
+  "start_url": ".",
+  "display": "standalone",
+  "theme_color": "#0f172a",
+  "background_color": "#f8fafc"
+}

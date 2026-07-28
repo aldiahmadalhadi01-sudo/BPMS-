@@ -1,0 +1,28 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "BPMS Google Spreadsheet Database Blueprint",
+  "version": "1.0.0",
+  "sheets": [
+    {
+      "name": "_sys_metadata",
+      "description": "System operational configuration and schema control",
+      "columns": [
+        { "name": "key", "type": "string", "primaryKey": true },
+        { "name": "value", "type": "string", "required": true },
+        { "name": "updated_at", "type": "datetime", "required": true }
+      ]
+    },
+    {
+      "name": "_sys_audit_logs",
+      "description": "System event audit log trail",
+      "columns": [
+        { "name": "id", "type": "uuid", "primaryKey": true },
+        { "name": "timestamp", "type": "datetime", "required": true },
+        { "name": "actor_id", "type": "string", "required": true },
+        { "name": "action", "type": "string", "required": true },
+        { "name": "entity", "type": "string", "required": true },
+        { "name": "payload_json", "type": "json", "required": false }
+      ]
+    }
+  ]
+}

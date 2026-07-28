@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 400" width="800" height="400">
+  <rect width="800" height="400" fill="#f8fafc" rx="12"/>
+  
+  <!-- Frontend Box -->
+  <rect x="40" y="50" width="200" height="300" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="2"/>
+  <rect x="40" y="50" width="200" height="40" rx="12" fill="#0f172a"/>
+  <text x="140" y="75" font-family="sans-serif" font-weight="bold" font-size="14" fill="#ffffff" text-anchor="middle">React 19 Frontend</text>
+  <text x="60" y="120" font-family="sans-serif" font-size="12" fill="#334155">• React Router Shell</text>
+  <text x="60" y="150" font-family="sans-serif" font-size="12" fill="#334155">• Zustand Global Store</text>
+  <text x="60" y="180" font-family="sans-serif" font-size="12" fill="#334155">• TanStack Query v5</text>
+  <text x="60" y="210" font-family="sans-serif" font-size="12" fill="#334155">• Tailwind CSS Engine</text>
+  <text x="60" y="240" font-family="sans-serif" font-size="12" fill="#334155">• Axios Client Layer</text>
+
+  <!-- Arrow 1 -->
+  <path d="M240 200 L300 200" stroke="#2563eb" stroke-width="3" marker-end="url(#arrow)"/>
+  <text x="270" y="190" font-family="sans-serif" font-size="10" fill="#2563eb" text-anchor="middle">HTTPS REST</text>
+
+  <!-- Backend Box -->
+  <rect x="300" y="50" width="220" height="300" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="2"/>
+  <rect x="300" y="50" width="220" height="40" rx="12" fill="#2563eb"/>
+  <text x="410" y="75" font-family="sans-serif" font-weight="bold" font-size="14" fill="#ffffff" text-anchor="middle">Google Apps Script API</text>
+  <text x="320" y="120" font-family="sans-serif" font-size="12" fill="#334155">• Code.gs (doGet/doPost)</text>
+  <text x="320" y="150" font-family="sans-serif" font-size="12" fill="#334155">• AuthMiddleware.gs</text>
+  <text x="320" y="180" font-family="sans-serif" font-size="12" fill="#334155">• LockService.gs Guard</text>
+  <text x="320" y="210" font-family="sans-serif" font-size="12" fill="#334155">• CacheService.gs RAM</text>
+  <text x="320" y="240" font-family="sans-serif" font-size="12" fill="#334155">• ResponseService.gs</text>
+
+  <!-- Arrow 2 -->
+  <path d="M520 200 L580 200" stroke="#16a34a" stroke-width="3"/>
+  <text x="550" y="190" font-family="sans-serif" font-size="10" fill="#16a34a" text-anchor="middle">SpreadsheetApp</text>
+
+  <!-- DB Box -->
+  <rect x="580" y="50" width="180" height="300" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="2"/>
+  <rect x="580" y="50" width="180" height="40" rx="12" fill="#16a34a"/>
+  <text x="670" y="75" font-family="sans-serif" font-weight="bold" font-size="14" fill="#ffffff" text-anchor="middle">Google Sheet DB</text>
+  <text x="600" y="120" font-family="sans-serif" font-size="12" fill="#334155">• _sys_metadata</text>
+  <text x="600" y="150" font-family="sans-serif" font-size="12" fill="#334155">• _sys_audit_logs</text>
+  <text x="600" y="180" font-family="sans-serif" font-size="12" fill="#334155">• Entity Data Sheets</text>
+</svg>

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 100" width="400" height="100">
+  <defs>
+    <linearGradient id="bpmsGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#2563eb"/>
+    </linearGradient>
+  </defs>
+  <rect x="10" y="10" width="80" height="80" rx="16" fill="url(#bpmsGrad)"/>
+  <path d="M30 35 L70 35 L50 65 Z" fill="none" stroke="#38bdf8" stroke-width="6" stroke-linejoin="round"/>
+  <circle cx="50" cy="50" r="10" fill="#f8fafc"/>
+  <text x="110" y="52" font-family="system-ui, sans-serif" font-weight="800" font-size="32" fill="#0f172a">BPMS</text>
+  <text x="110" y="74" font-family="system-ui, sans-serif" font-weight="600" font-size="14" fill="#64748b" letter-spacing="1">BODY &amp; PAINT SYSTEM</text>
+</svg>

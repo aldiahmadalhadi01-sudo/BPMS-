@@ -1,0 +1,6 @@
+{
+  "name": "BPMS Starter Kit",
+  "description": "Enterprise-grade production-ready starter kit and architecture for Body & Paint Management System (BPMS) with React 19, Vite, Tailwind CSS, and Google Apps Script REST API.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
