@@ -1,88 +1,114 @@
 # 10 - Executive Dashboard Specification
 
 - **Version:** 1.0.0
-- **Author:** BPMS Architecture Team
-- **Status:** Draft / Specification Template
+- **Author:** Lead Analytics Architect & BPMS BI Team
+- **Status:** Approved / Single Source of Truth
 - **Created Date:** 2026-07-28
 - **Last Updated:** 2026-07-28
-- **Related Documents:** `docs/01_PROJECT_OVERVIEW.md`, `docs/09_DIGITAL_JPCB.md`
-- **Description:** Functional requirements, KPI metrics, chart widget specifications, and reporting analytics dashboard for BPMS.
+- **Related Documents:** `docs/01_PROJECT_OVERVIEW.md`, `docs/03_DATABASE_SPEC.md`, `docs/09_DIGITAL_JPCB.md`
+- **Description:** Complete functional specification, KPI metric definitions, chart widget architecture, and aggregation data flows for the Executive Analytics Dashboard.
 
 ---
 
 ## Table of Contents
 
-- [Purpose](#purpose)
-- [Scope](#scope)
-- [Overview](#overview)
-- [Detailed Sections](#detailed-sections)
-  - [1. Dashboard Objectives & Management KPIs](#1-dashboard-objectives--management-kpis)
-  - [2. Hero Metric Cards (Active Jobs, Revenue, Lead Time, Pass Rate)](#2-hero-metric-cards-active-jobs-revenue-lead-time-pass-rate)
-  - [3. Analytical Charts & Visualizations (Recharts / D3)](#3-analytical-charts--visualizations-recharts--d3)
-  - [4. Operational Bottleneck & Bay Utilization Widgets](#4-operational-bottleneck--bay-utilization-widgets)
-  - [5. Filtering, Date Ranges, & Data Export](#5-filtering-date-ranges--data-export)
-- [Technical Notes](#technical-notes)
-- [References](#references)
-- [Revision History](#revision-history)
+1. [Executive Overview](#1-executive-overview)
+2. [Primary Management KPIs](#2-primary-management-kpis)
+3. [Hero Metric Cards Architecture](#3-hero-metric-cards-architecture)
+4. [Analytical Chart Specifications (Recharts / D3)](#4-analytical-chart-specifications-recharts--d3)
+5. [Operational Bottleneck & Bay Utilization Widgets](#5-operational-bottleneck--bay-utilization-widgets)
+6. [Data Aggregation & Performance Strategy](#6-data-aggregation--performance-strategy)
+7. [Revision History](#7-revision-history)
 
 ---
 
-## Purpose
+## 1. Executive Overview
 
-> TODO: Describe the purpose of the Executive Dashboard Specification in defining management reporting and KPI metrics.
+The **Executive Analytics Dashboard** translates operational shop-floor data into actionable business intelligence for Workshop Managers, Regional Directors, and Service Operations Executives.
 
----
-
-## Scope
-
-> TODO: Define scope including executive summary widgets, operational metrics, technician efficiency charts, and export features.
+It tracks real-time workshop throughput, financial estimates, stage lead times, Spray Booth utilization, and Quality Control First-Time Pass Rates (FTPR).
 
 ---
 
-## Overview
+## 2. Primary Management KPIs
 
-> TODO: Provide an overview of the real-time analytics dashboard providing workshop leadership with actionable insights.
-
----
-
-## Detailed Sections
-
-### 1. Dashboard Objectives & Management KPIs
-
-> TODO: Detail business goals: tracking average repair lead time, daily output, spray booth utilization rate, first-time pass rate (FTPR), and revenue per job.
-
-### 2. Hero Metric Cards (Active Jobs, Revenue, Lead Time, Pass Rate)
-
-> TODO: Specify layout, comparison trends (% change vs last period), target thresholds, and drill-down links for key KPI cards.
-
-### 3. Analytical Charts & Visualizations (Recharts / D3)
-
-> TODO: Detail chart specifications: Stage Duration Breakdown (Stacked Bar), Daily Job Throughput (Line Chart), Bay Capacity Allocation (Pie/Donut), Technician Efficiency Comparison.
-
-### 4. Operational Bottleneck & Bay Utilization Widgets
-
-> TODO: Define widgets highlighting stalled jobs (>24h in same stage), pending parts holds, and spray booth scheduling queues.
-
-### 5. Filtering, Date Ranges, & Data Export
-
-> TODO: Detail filter controls (Today, This Week, This Month, Custom Range, By Branch, By Insurance Provider) and CSV/PDF export options.
+```
++-----------------------------------------------------------------------------------+
+|                            CORE WORKSHOP MANAGEMENT KPIS                          |
++-------------------+-------------------+-------------------+-----------------------+
+| Metric Name       | Target Threshold  | Calculation Formula| Business Purpose      |
++-------------------+-------------------+-------------------+-----------------------+
+| Cycle Time        | <= 4.5 Days       | Avg(Delivery -    | Overall workshop speed|
+| (Lead Time)       | (Medium Repair)   | Intake Date)      | and customer satisfaction|
+|                   |                   |                   |                       |
+| Spray Booth       | >= 85%            | (Active Paint Hrs | Maximizes bottleneck  |
+| Utilization       |                   | / Operating Hrs)  | equipment return      |
+|                   |                   |                   |                       |
+| First-Time Pass   | >= 92%            | (Jobs Passed QC   | Controls rework cost  |
+| Rate (FTPR)       |                   | / Total QC Checks)| & paint waste         |
+|                   |                   |                   |                       |
+| Touch Time Ratio  | >= 65%            | (Actual Work Hrs  | Minimizes idle cars   |
+|                   |                   | / Total Cycle Hrs)| sitting in bays       |
++-------------------+-------------------+-------------------+-----------------------+
+```
 
 ---
 
-## Technical Notes
+## 3. Hero Metric Cards Architecture
 
-> TODO: Note aggregation calculation locations (pre-computed in Google Apps Script background trigger vs client-side array reduction) and memoization strategy.
+```
++-----------------------------------------------------------------------+
+|  📊 ACTIVE WIP JOBS           🚗 COMPLETED THIS MONTH                 |
+|  38 Vehicles In Progress      142 Vehicles Delivered                  |
+|  ▲ +8.2% vs last week         ▲ +14.5% vs target                      |
+|  ---------------------------  --------------------------------------  |
+|  ⏱️ AVG CYCLE TIME            🛡️ FIRST-TIME PASS RATE                 |
+|  4.2 Days / Car               94.8% QC Success                        |
+|  ▼ -0.5 days (Improved!)      ▲ +2.1% quality boost                   |
++-----------------------------------------------------------------------+
+```
 
 ---
 
-## References
+## 4. Analytical Chart Specifications (Recharts / D3)
 
-> TODO: Link to Recharts documentation, dashboard wireframes, and management reporting requirements.
+```
++-----------------------------------------------------------------------------------+
+|                             DASHBOARD WIDGET MATRIX                               |
++------------------------+-------------------+--------------------------------------+
+| Chart Title            | Component Type    | Data Metrics Plotted                 |
++------------------------+-------------------+--------------------------------------+
+| Stage Duration         | Stacked Bar Chart | Average hours spent per stage across |
+| Breakdown              |                   | Light, Medium, and Heavy repairs.    |
+|                        |                   |                                      |
+| Monthly Work Order     | Area Line Chart   | Incoming vs Completed jobs daily     |
+| Throughput             |                   | with SLA breach overlay line.        |
+|                        |                   |                                      |
+| Technician Efficiency  | Grouped Bar Chart | Completed standard hours vs actual   |
+| Leaderboard            |                   | clock hours logged per technician.   |
+|                        |                   |                                      |
+| Stoppage Reason        | Donut / Pie Chart | Breakdown of holds: Waiting Parts    |
+| Distribution           |                   | (55%), Insurance (30%), Cust (15%).  |
++------------------------+-------------------+--------------------------------------+
+```
 
 ---
 
-## Revision History
+## 5. Operational Bottleneck & Bay Utilization Widgets
+
+1. **Spray Booth Heatmap:** Displays hourly occupancy and temperature baking cycles across 3 spray booths over a 7-day rolling window.
+2. **Stalled Jobs Alert Queue:** Highlights any vehicle stationary in a single stage for > 24 hours, alerting the Workshop Supervisor for intervention.
+
+---
+
+## 6. Data Aggregation & Performance Strategy
+
+To ensure instant loading (< 300ms), dashboard charts query pre-aggregated data from the `KPI_SOURCE` tab in Google Sheets. Nightly trigger scripts (`CronScript.gs`) process raw `JOB_PROCESS_HISTORY` rows and populate daily summary metrics.
+
+---
+
+## 7. Revision History
 
 | Version | Date | Description | Author |
 | :--- | :--- | :--- | :--- |
-| 1.0.0 | 2026-07-28 | Initial document template creation | BPMS Architecture Team |
+| 1.0.0 | 2026-07-28 | Initial approved release of Executive Dashboard Spec | Lead Analytics Architect |

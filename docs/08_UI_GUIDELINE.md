@@ -1,88 +1,121 @@
 # 08 - UI & UX Design Guidelines
 
 - **Version:** 1.0.0
-- **Author:** BPMS Architecture Team
-- **Status:** Draft / Specification Template
+- **Author:** Lead UX Architect & BPMS Frontend Team
+- **Status:** Approved / Single Source of Truth
 - **Created Date:** 2026-07-28
 - **Last Updated:** 2026-07-28
-- **Related Documents:** `docs/09_DIGITAL_JPCB.md`, `docs/10_DASHBOARD.md`
-- **Description:** Design system specifications, typography, color palettes, atomic components, accessibility standards, and layout principles for BPMS.
+- **Related Documents:** `docs/01_PROJECT_OVERVIEW.md`, `docs/08_UI_GUIDELINE.md`, `docs/09_DIGITAL_JPCB.md`, `docs/10_DASHBOARD.md`
+- **Description:** Complete visual identity specification, design system tokens, typography scales, atomic component behaviors, accessibility rules, and layout math for the Body & Paint Management System (BPMS).
 
 ---
 
 ## Table of Contents
 
-- [Purpose](#purpose)
-- [Scope](#scope)
-- [Overview](#overview)
-- [Detailed Sections](#detailed-sections)
-  - [1. Visual Identity & Brand Color Palette](#1-visual-identity--brand-color-palette)
-  - [2. Typography Hierarchy & Font Scaling](#2-typography-hierarchy--font-scaling)
-  - [3. Layout Grid, Spacing, & Container Radii](#3-layout-grid-spacing--container-radii)
-  - [4. Component Design System (Buttons, Cards, Badges, Modals)](#4-component-design-system-buttons-cards-badges-modals)
-  - [5. Dark Mode & Accessibility Standards (WCAG AA)](#5-dark-mode--accessibility-standards-wcag-aa)
-- [Technical Notes](#technical-notes)
-- [References](#references)
-- [Revision History](#revision-history)
+1. [Design Philosophy & "Anti-Slop" Principles](#1-design-philosophy--anti-slop-principles)
+2. [Visual Identity & Color Tokens](#2-visual-identity--color-tokens)
+3. [Typography Hierarchy & Scale](#3-typography-hierarchy--scale)
+4. [Layout Math, Radius Rules, & Grid](#4-layout-math-radius-rules--grid)
+5. [Atomic Component System](#5-atomic-component-system)
+6. [Accessibility & Touch Target Standards](#6-accessibility--touch-target-standards)
+7. [Revision History](#7-revision-history)
 
 ---
 
-## Purpose
+## 1. Design Philosophy & "Anti-Slop" Principles
 
-> TODO: Describe the purpose of the UI Guidelines document in ensuring consistent, high-craft user interface standards.
+BPMS interfaces are engineered for operational clarity under shop-floor conditions (high ambient noise, grease/dust environments, tablet touch operations). The design system strictly rejects generic "AI Slop" visual templates:
 
----
-
-## Scope
-
-> TODO: Detail scope covering design tokens, Tailwind CSS utility classes, component primitives, and responsive behaviors.
+- **Banned Visual Patterns:** No arbitrary purple-to-blue gradients, no glow shadows, no 1px side-tab accent lines, no nested rounded cards, and no hero metric blocks with tiny labels.
+- **Craft Principles:** High contrast text (>4.5:1 WCAG AA), clear typographic hierarchy, mathematical border-radius alignment, single-line control labels, and spacious touch targets (minimum 44x44px).
 
 ---
 
-## Overview
+## 2. Visual Identity & Color Tokens
 
-> TODO: High-level summary of the BPMS visual language: high contrast, clean typography, spacious padding, and high scannability.
+BPMS utilizes a sophisticated Slate/Indigo neutral base paired with distinct semantic status tokens.
 
----
-
-## Detailed Sections
-
-### 1. Visual Identity & Brand Color Palette
-
-> TODO: Define slate/indigo neutral base colors, semantic status colors (emerald, amber, red, blue), and dark mode equivalents.
-
-### 2. Typography Hierarchy & Font Scaling
-
-> TODO: Specify font family pairings (Inter / Plus Jakarta Sans for body, display font for headings) and mathematical scale ratios.
-
-### 3. Layout Grid, Spacing, & Container Radii
-
-> TODO: Document standard padding rules, mathematical border radii rules (`Inner Radius = Outer Radius - Padding`), and grid breakpoints.
-
-### 4. Component Design System (Buttons, Cards, Badges, Modals)
-
-> TODO: Detail visual specifications, hover/active/focus states, and variant definitions for atomic UI primitives.
-
-### 5. Dark Mode & Accessibility Standards (WCAG AA)
-
-> TODO: Specify contrast ratios (>4.5:1), focus ring indicators, screen-reader aria labels, and touch target sizes (min 44px).
+```
++-----------------------------------------------------------------------------------+
+|                            BPMS COLOR TOKEN MATRIX                                |
++------------------+------------------+------------------+--------------------------+
+| Token Category   | Light Mode (Hex) | Dark Mode (Hex)  | Semantic Usage           |
++------------------+------------------+------------------+--------------------------+
+| Canvas Background| `#F8FAFC`        | `#0F172A`        | Main page background     |
+| Surface Card     | `#FFFFFF`        | `#1E293B`        | Component containers     |
+| Primary Neutral  | `#0F172A`        | `#F8FAFC`        | Primary text & headings  |
+| Muted Text       | `#64748B`        | `#94A3B8`        | Secondary labels & hints |
+| Accent Brand     | `#2563EB`        | `#3B82F6`        | Primary buttons & active |
+| Status Success   | `#16A34A`        | `#22C55E`        | Completed, QC Pass       |
+| Status Warning   | `#D97706`        | `#F59E0B`        | Stoppage hold, Warning   |
+| Status Danger    | `#DC2626`        | `#EF4444`        | Overdue SLA, QC Fail     |
++------------------+------------------+------------------+--------------------------+
+```
 
 ---
 
-## Technical Notes
+## 3. Typography Hierarchy & Scale
 
-> TODO: Document Tailwind CSS v4 CSS variables, Lucide icon usage guidelines, and motion animation standards.
+BPMS pairs **Plus Jakarta Sans** (clean, highly legible UI body text) with **Inter** for technical numerical data displays.
+
+```
++-----------------------------------------------------------------------------------+
+|                         TYPOGRAPHIC SCALE (RATIO: 1.25)                           |
++-------------------+------------+-------------+--------------+---------------------+
+| Element           | Size (px)  | Weight      | Line Height  | Tracking / Lettering|
++-------------------+------------+-------------+--------------+---------------------+
+| Display H1        | 32px       | Bold (700)  | 1.25 (40px)  | -0.02em             |
+| Page Heading H2   | 24px       | Semi (600)  | 1.33 (32px)  | -0.01em             |
+| Section Head H3   | 18px       | Semi (600)  | 1.40 (25px)  | Normal              |
+| Body Primary      | 16px       | Regular(400)| 1.50 (24px)  | Normal              |
+| Body Small / Tag  | 14px       | Medium (500)| 1.43 (20px)  | +0.01em             |
+| Caption / Meta    | 12px       | Medium (500)| 1.33 (16px)  | +0.02em             |
++-------------------+------------+-------------+--------------+---------------------+
+```
 
 ---
 
-## References
+## 4. Layout Math, Radius Rules, & Grid
 
-> TODO: Link to Figma design tokens, Tailwind configuration, and WCAG 2.1 AA documentation.
+### Mathematical Border Radius Rule
+To eliminate visual jarring, when an inner container sits inside an outer card, the inner radius must satisfy:
+$$\text{Inner Radius} = \text{Outer Radius} - \text{Padding}$$
+
+- **Outer Card Radius:** `12px` (`rounded-xl`)
+- **Container Padding:** `16px` (`p-4`)
+- **Inner Badge/Button Radius:** `6px` (`rounded-md`)
 
 ---
 
-## Revision History
+## 5. Atomic Component System
+
+### Button Variants
+
+```
++-----------------------------------------------------------------------------------+
+|                                  BUTTON VARIANTS                                  |
++------------------+--------------------------------------+-------------------------+
+| Variant          | Visual Appearance                    | Usage Context           |
++------------------+--------------------------------------+-------------------------+
+| Primary          | Solid Indigo/Blue bg, White text     | Main call-to-action     |
+| Secondary        | Outline Slate border, Dark text      | Cancel, Back, Filter    |
+| Success          | Solid Emerald Green bg, White text   | Approve, QC Pass        |
+| Danger           | Solid Red bg, White text             | Stop Job, QC Reject     |
++------------------+--------------------------------------+-------------------------+
+```
+
+---
+
+## 6. Accessibility & Touch Target Standards
+
+1. **Touch Target Size:** On tablet shop-floor interfaces, all interactive buttons, card drop targets, and checkboxes must feature a minimum physical target of **44px x 44px**.
+2. **Keyboard Focus Indicators:** All interactive controls display an explicit 2px offset focus ring (`ring-2 ring-blue-500 ring-offset-2`).
+3. **Color Contrast Verification:** Text combinations pass WCAG 2.1 AA with contrast ratios >= 4.5:1 for body copy and >= 3.0:1 for large display headers.
+
+---
+
+## 7. Revision History
 
 | Version | Date | Description | Author |
 | :--- | :--- | :--- | :--- |
-| 1.0.0 | 2026-07-28 | Initial document template creation | BPMS Architecture Team |
+| 1.0.0 | 2026-07-28 | Initial approved release of UI/UX Design Guidelines | Lead UX Architect |

@@ -1,12 +1,12 @@
 # 03 - Database Specification
 
-- **Version:** 1.0.0
-- **Author:** Lead Solution Architect & BPMS Architecture Team
+- **Version:** 1.1.0
+- **Author:** Lead Solution Architect & Database Architect
 - **Status:** Approved / Single Source of Truth
 - **Created Date:** 2026-07-28
-- **Last Updated:** 2026-07-28
+- **Last Updated:** 2026-07-29
 - **Related Documents:** `docs/02_SYSTEM_ARCHITECTURE.md`, `docs/04_ERD.md`, `docs/05_BUSINESS_RULE.md`, `docs/07_API_SPEC.md`
-- **Description:** Enterprise database specification, sheet structure mapping, data dictionaries, field constraints, primary/foreign keys, business validation rules, and audit fields for the Body & Paint Management System (BPMS).
+- **Description:** Official Enterprise Database Specification (Single Source of Truth) synchronized with `BPMS_V1.1_DATABASE.xlsx`. Defines spreadsheet schema, data dictionaries, primary key structures, field constraints, relational integrity, logical indexes, Google Apps Script optimizations, and data lifecycle management for the Body & Paint Management System (BPMS).
 
 ---
 
@@ -14,700 +14,850 @@
 
 1. [Executive Database Overview](#1-executive-database-overview)
 2. [Database Design Conventions & Naming Standards](#2-database-design-conventions--naming-standards)
-3. [Table Catalog Summary](#3-table-catalog-summary)
-4. [Detailed Table Specifications](#4-detailed-table-specifications)
-   - [4.1 CONFIG Table Specification](#41-config-table-specification)
-   - [4.2 LOOKUP Table Specification](#42-lookup-table-specification)
-   - [4.3 MASTER Table Specification](#43-master-table-specification)
-   - [4.4 JOB_HEADER Table Specification](#44-job_header-table-specification)
-   - [4.5 JOB_PROCESS Table Specification](#45-job_process-table-specification)
-   - [4.6 JOB_PROCESS_HISTORY Table Specification](#46-job_process_history-table-specification)
-   - [4.7 JOB_QC Table Specification](#47-job_qc-table-specification)
-   - [4.8 JOB_PART Table Specification](#48-job_part-table-specification)
-   - [4.9 JOB_STOP Table Specification](#49-job_stop-table-specification)
-   - [4.10 DELIVERY Table Specification](#410-delivery-table-specification)
-   - [4.11 TIMELINE_SOURCE Table Specification](#411-timeline_source-table-specification)
-   - [4.12 KPI_SOURCE Table Specification](#412-kpi_source-table-specification)
-   - [4.13 LOG_ACTIVITY Table Specification](#413-log_activity-table-specification)
-5. [System Metadata & Range Indexing Strategy](#5-system-metadata--range-indexing-strategy)
-6. [Audit & Data Lifecycle Management](#6-audit--data-lifecycle-management)
-7. [Revision History](#7-revision-history)
+3. [Entity Relationship Diagram (ERD) & Relationship Matrix](#3-entity-relationship-diagram-erd--relationship-matrix)
+4. [Master Tables Specification](#4-master-tables-specification)
+   - [4.1 MASTER_USER Table Specification](#41-master_user-table-specification)
+   - [4.2 MASTER_ROLE Table Specification](#42-master_role-table-specification)
+   - [4.3 MASTER_VENDOR Table Specification](#43-master_vendor-table-specification)
+   - [4.4 MASTER_STALL Table Specification](#44-master_stall-table-specification)
+   - [4.5 MASTER_CUSTOMER Table Specification](#45-master_customer-table-specification)
+   - [4.6 MASTER_VEHICLE Table Specification](#46-master_vehicle-table-specification)
+   - [4.7 MASTER_PROCESS Table Specification](#47-master_process-table-specification)
+   - [4.8 MASTER_PANEL Table Specification](#48-master_panel-table-specification)
+   - [4.9 MASTER_DAMAGE_TYPE Table Specification](#49-master_damage_type-table-specification)
+5. [Lookup Tables Specification](#5-lookup-tables-specification)
+   - [5.1 LOOKUP Architecture & Usage](#51-lookup-architecture--usage)
+   - [5.2 Core Enum Reference Categories](#52-core-enum-reference-categories)
+6. [Job & Transactional Tables Specification](#6-job--transactional-tables-specification)
+   - [6.1 JOB_HEADER Table Specification](#61-job_header-table-specification)
+   - [6.2 JOB_PROCESS Table Specification (Single Source of Truth)](#62-job_process-table-specification-single-source-of-truth)
+   - [6.3 JOB_PROCESS_HISTORY Table Specification](#63-job_process_history-table-specification)
+   - [6.4 JOB_DAMAGE Table Specification](#64-job_damage-table-specification)
+   - [6.5 JOB_PHOTO Table Specification](#65-job_photo-table-specification)
+   - [6.6 JOB_DOCUMENT Table Specification](#66-job_document-table-specification)
+   - [6.7 JOB_QC Table Specification](#67-job_qc-table-specification)
+   - [6.8 JOB_STOP Table Specification](#68-job_stop-table-specification)
+   - [6.9 DELIVERY Table Specification](#69-delivery-table-specification)
+   - [6.10 LOG_ACTIVITY Table Specification](#610-log_activity-table-specification)
+7. [Deprecation & Removal of Obsolete Source Tables](#7-deprecation--removal-of-obsolete-source-tables)
+8. [Logical Indexing Strategy](#8-logical-indexing-strategy)
+9. [Google Apps Script Optimization & Performance Architecture](#9-google-apps-script-optimization--performance-architecture)
+10. [Audit & Data Lifecycle Management](#10-audit--data-lifecycle-management)
+11. [Revision History](#11-revision-history)
 
 ---
 
 ## 1. Executive Database Overview
 
-The **Body & Paint Management System (BPMS)** persistence layer is architected as a **Relational Spreadsheet Engine** on Google Sheets, managed serverlessly via Google Apps Script (GAS) using structured range abstraction. 
+The **Body & Paint Management System (BPMS)** persistence layer is architected as an **Enterprise Relational Spreadsheet Engine** on Google Sheets, synchronized with the master database workbook (`BPMS_V1.1_DATABASE.xlsx`). The backend logic is executed serverlessly via Google Apps Script (GAS) utilizing structured Range Abstraction, CacheService, and LockService wrappers.
 
-Although stored as tabular sheets within a master Google Workbook, the database enforces relational integrity, primary key uniqueness (UUID v4), explicit foreign key references, standard audit fields, and strict data type constraints. This specification serves as the definitive reference for backend developers, frontend state engineers, and database administrators.
+To ensure deterministic performance, absolute auditability, and simple data governance, **all tables standardize on an auto-incrementing sequential integer primary key named `call_id`** (e.g., `40673`, `40674`, `40675`). All string-based UUID identifiers have been permanently removed.
+
+This specification serves as the definitive Single Source of Truth for backend Apps Script REST APIs, frontend state management, reporting routines, and Google Sheets schema definition.
 
 ---
 
 ## 2. Database Design Conventions & Naming Standards
 
-To ensure software quality and consistency across all system modules, BPMS adheres to strict database conventions:
+BPMS enforces strict database conventions across all master, lookup, and transactional sheets:
 
-1. **Table/Sheet Naming:** UPPERCASE snake_case (e.g., `JOB_HEADER`, `JOB_PROCESS`, `LOG_ACTIVITY`).
-2. **Column Naming:** lowercase snake_case (e.g., `job_id`, `vin_number`, `created_at`).
-3. **Primary Keys:** Named `<table_singular>_id` or `id` formatted as stringified UUID v4 (e.g., `job_id`, `process_id`).
-4. **Foreign Keys:** Named `<referenced_table_singular>_id` (e.g., `job_id` referencing `JOB_HEADER.job_id`).
-5. **Timestamps:** ISO-8601 UTC string format (`YYYY-MM-DDTHH:mm:ss.sssZ`).
-6. **Booleans:** Stored as uppercase strings (`TRUE` / `FALSE`) or boolean primitive values in JSON exchanges.
-7. **Soft Deletion:** All operational entities incorporate `is_deleted` (BOOLEAN) and `deleted_at` (TIMESTAMP) audit fields.
+1. **Table/Sheet Naming:** UPPERCASE `snake_case` (e.g., `MASTER_USER`, `JOB_HEADER`, `JOB_PROCESS`).
+2. **Primary Key Standard:** Every table strictly uses `call_id` (INTEGER, sequential auto-increment) as its primary key.
+3. **Foreign Keys:** Named `<entity>_id` (e.g., `user_id`, `job_id`, `process_id`, `vendor_id`, `stall_id`).
+4. **Boolean Standard:** Named `is_<property>` (e.g., `is_active`, `is_current`, `is_completed`, `is_deleted`). Stored as stringified `TRUE` / `FALSE`.
+5. **Timestamp Standard:** Named `<action>_at` or `<action>_date` formatted in ISO-8601 UTC (`YYYY-MM-DDTHH:mm:ss.sssZ`) or standard DATE string (`YYYY-MM-DD`).
+6. **User Reference Standard:** Named `<action>_by` (INTEGER/STRING) referencing user IDs (e.g., `created_by`, `updated_by`, `start_by`, `finish_by`).
+7. **Audit Trail Standard:** Every table contains standardized audit fields: `created_at`, `created_by`, `updated_at`, `updated_by`, `is_active`, `is_deleted`, `deleted_at`, `deleted_by`.
 
 ---
 
-## 3. Table Catalog Summary
+## 3. Entity Relationship Diagram (ERD) & Relationship Matrix
 
-| Table Name | Entity Scope | Primary Purpose | Row Growth Rate |
+### 3.1 Mermaid ER Diagram
+
+```mermaid
+erDiagram
+    MASTER_CUSTOMER ||--o{ JOB_HEADER : "owns"
+    MASTER_VEHICLE ||--o{ JOB_HEADER : "serviced in"
+    MASTER_USER ||--o{ JOB_HEADER : "advises"
+    MASTER_USER ||--o{ JOB_PROCESS : "assigned"
+    MASTER_ROLE ||--o{ MASTER_USER : "defines permissions"
+    MASTER_VENDOR ||--o{ JOB_PROCESS : "sublets"
+    MASTER_STALL ||--o{ JOB_PROCESS : "occupies"
+    MASTER_PROCESS ||--o{ JOB_PROCESS : "defines stage"
+    
+    JOB_HEADER ||--|{ JOB_PROCESS : "contains stages"
+    JOB_HEADER ||--o{ JOB_DAMAGE : "logs damage"
+    JOB_HEADER ||--o{ JOB_PHOTO : "attaches photos"
+    JOB_HEADER ||--o{ JOB_DOCUMENT : "stores files"
+    JOB_HEADER ||--o{ DELIVERY : "final handover"
+    
+    JOB_PROCESS ||--o{ JOB_PROCESS_HISTORY : "tracks timeline"
+    JOB_PROCESS ||--o{ JOB_QC : "inspects gateway"
+    JOB_PROCESS ||--o{ JOB_STOP : "halts execution"
+    
+    MASTER_PANEL ||--o{ JOB_DAMAGE : "affected panel"
+    MASTER_DAMAGE_TYPE ||--o{ JOB_DAMAGE : "damage category"
+    
+    LOOKUP ||--o{ JOB_HEADER : "validates enum"
+    LOOKUP ||--o{ JOB_PROCESS : "validates status"
+```
+
+### 3.2 Relationship Matrix
+
+| Source Table | Primary Key | Target Table | Foreign Key | Cardinality | Business Description |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **`MASTER_CUSTOMER`** | `call_id` | `JOB_HEADER` | `customer_id` | 1 : N | One customer owns multiple repair jobs |
+| **`MASTER_VEHICLE`** | `call_id` | `JOB_HEADER` | `vehicle_id` | 1 : N | One vehicle has multiple repair job histories |
+| **`MASTER_USER`** | `call_id` | `JOB_HEADER` | `advisor_id` | 1 : N | Service advisor manages multiple work orders |
+| **`JOB_HEADER`** | `call_id` | `JOB_PROCESS` | `job_id` | 1 : N | Work order breaks down into sequential stages |
+| **`JOB_HEADER`** | `call_id` | `JOB_DAMAGE` | `job_id` | 1 : N | Work order tracks multiple damaged body panels |
+| **`JOB_HEADER`** | `call_id` | `JOB_PHOTO` | `job_id` | 1 : N | Work order contains intake/inspection photos |
+| **`JOB_HEADER`** | `call_id` | `JOB_DOCUMENT` | `job_id` | 1 : N | Work order holds insurance/invoice PDFs |
+| **`JOB_HEADER`** | `call_id` | `DELIVERY` | `job_id` | 1 : 1 | Work order culminates in a single delivery pass |
+| **`JOB_PROCESS`** | `call_id` | `JOB_PROCESS_HISTORY` | `process_id` | 1 : N | Process logs transition and duration history |
+| **`JOB_PROCESS`** | `call_id` | `JOB_QC` | `process_id` | 1 : N | Stage execution undergoes QC inspections |
+| **`JOB_PROCESS`** | `call_id` | `JOB_STOP` | `process_id` | 1 : N | Stage execution logs stoppage/hold events |
+
+---
+
+## 4. Master Tables Specification
+
+---
+
+### 4.1 MASTER_USER Table Specification
+
+#### Purpose
+Stores system user accounts, credentials, contact information, role assignments, and active session statuses.
+
+#### Business Function
+Provides user identity and authentication for Service Advisors, Foremen, Technicians, QC Inspectors, and Workshop Managers.
+
+#### Primary Key
+- `call_id` (INTEGER, Auto-increment)
+
+#### Relationships
+- **Parent To:** `JOB_HEADER` (`advisor_id`), `JOB_PROCESS` (`technician_id`), `LOG_ACTIVITY` (`user_id`).
+- **Child To:** `MASTER_ROLE` (`role_id`).
+
+#### Business Rules
+- `username` and `email` must be unique across all active user accounts.
+- Every user must be linked to a valid `role_id` in `MASTER_ROLE`.
+
+#### Validation Rules
+- `email` must conform to standard email syntax.
+- `phone` must contain 10-15 digits.
+
+#### Field Dictionary
+
+| Field Name | Data Type | Length | Nullable | Required | Unique | Default Value | Lookup Reference | Description | Example Value |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `call_id` | Integer | 10 | No | Yes | Yes | Auto-Seq | None | Primary Key | `40673` |
+| `user_id` | String | 30 | No | Yes | Yes | None | None | Business User ID | `USR-101` |
+| `role_id` | Integer | 10 | No | Yes | No | None | `MASTER_ROLE.call_id` | FK to Master Role | `2` |
+| `username` | String | 50 | No | Yes | Yes | None | None | Login username | `advisor.budi` |
+| `full_name` | String | 100 | No | Yes | No | None | None | User full name | `Budi Santoso` |
+| `email` | String | 100 | No | Yes | Yes | None | None | Contact email | `budi@bpms.com` |
+| `phone` | String | 20 | Yes | No | No | None | None | Contact phone | `+628123456789` |
+| `created_at` | Datetime | 24 | No | Yes | No | `CURRENT` | None | Record creation | `2026-07-28T08:00:00Z` |
+| `created_by` | String | 50 | No | Yes | No | `SYSTEM` | None | Creator identifier | `usr-admin` |
+| `updated_at` | Datetime | 24 | No | Yes | No | `CURRENT` | None | Last update time | `2026-07-28T08:00:00Z` |
+| `updated_by` | String | 50 | No | Yes | No | `SYSTEM` | None | Updater identifier | `usr-admin` |
+| `is_active` | Boolean | 5 | No | Yes | No | `TRUE` | None | Active status flag | `TRUE` |
+| `is_deleted` | Boolean | 5 | No | Yes | No | `FALSE` | None | Soft delete flag | `FALSE` |
+| `deleted_at` | Datetime | 24 | Yes | No | No | `NULL` | None | Soft deletion time | `NULL` |
+| `deleted_by` | String | 50 | Yes | No | No | `NULL` | None | Soft deleter ID | `NULL` |
+
+---
+
+### 4.2 MASTER_ROLE Table Specification
+
+#### Purpose
+Defines user access roles, permissions, authorization levels, and feature visibility scopes.
+
+#### Business Function
+Enforces Role-Based Access Control (RBAC) across API endpoints and UI navigation menus.
+
+#### Primary Key
+- `call_id` (INTEGER, Auto-increment)
+
+#### Relationships
+- **Parent To:** `MASTER_USER` (`role_id`).
+- **Child To:** None.
+
+#### Business Rules
+- `role_code` must be unique (e.g., `SYSTEM_ADMIN`, `WORKSHOP_MGR`, `SERVICE_ADVISOR`, `GROUP_HEAD`, `TECHNICIAN`, `QC_INSPECTOR`).
+
+#### Validation Rules
+- `role_code` must be uppercase alphanumeric with underscores.
+
+#### Field Dictionary
+
+| Field Name | Data Type | Length | Nullable | Required | Unique | Default Value | Lookup Reference | Description | Example Value |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `call_id` | Integer | 10 | No | Yes | Yes | Auto-Seq | None | Primary Key | `40674` |
+| `role_id` | String | 30 | No | Yes | Yes | None | None | Business Role ID | `ROL-002` |
+| `role_code` | String | 30 | No | Yes | Yes | None | None | Standard Role Code | `SERVICE_ADVISOR` |
+| `role_name` | String | 50 | No | Yes | No | None | None | Role Display Name | `Service Advisor` |
+| `permissions_json`| String | 1000| Yes | No | No | `{}` | None | JSON permissions map | `{"can_create_job":true}`|
+| `created_at` | Datetime | 24 | No | Yes | No | `CURRENT` | None | Record creation | `2026-07-28T08:00:00Z` |
+| `created_by` | String | 50 | No | Yes | No | `SYSTEM` | None | Creator identifier | `usr-admin` |
+| `updated_at` | Datetime | 24 | No | Yes | No | `CURRENT` | None | Last update time | `2026-07-28T08:00:00Z` |
+| `updated_by` | String | 50 | No | Yes | No | `SYSTEM` | None | Updater identifier | `usr-admin` |
+| `is_active` | Boolean | 5 | No | Yes | No | `TRUE` | None | Active status flag | `TRUE` |
+| `is_deleted` | Boolean | 5 | No | Yes | No | `FALSE` | None | Soft delete flag | `FALSE` |
+| `deleted_at` | Datetime | 24 | Yes | No | No | `NULL` | None | Soft deletion time | `NULL` |
+| `deleted_by` | String | 50 | Yes | No | No | `NULL` | None | Soft deleter ID | `NULL` |
+
+---
+
+### 4.3 MASTER_VENDOR Table Specification
+
+#### Purpose
+Stores external vendors, suppliers, sublet repair contractors, and insurance company records.
+
+#### Business Function
+Manages sublet job dispatching, spare parts sourcing, and insurance claim approvals.
+
+#### Primary Key
+- `call_id` (INTEGER, Auto-increment)
+
+#### Relationships
+- **Parent To:** `JOB_PROCESS` (`vendor_id`), `JOB_HEADER` (`insurance_id`).
+- **Child To:** None.
+
+#### Field Dictionary
+
+| Field Name | Data Type | Length | Nullable | Required | Unique | Default Value | Lookup Reference | Description | Example Value |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `call_id` | Integer | 10 | No | Yes | Yes | Auto-Seq | None | Primary Key | `40675` |
+| `vendor_id` | String | 30 | No | Yes | Yes | None | None | Business Vendor ID | `VND-005` |
+| `vendor_name` | String | 100 | No | Yes | No | None | None | Vendor Company Name | `Autoglass Sublet Specialist` |
+| `vendor_type` | String | 30 | No | Yes | No | `SUBLET` | `LOOKUP.VENDOR_TYPE` | Type (SUBLET, SUPPLIER, INSURANCE) | `SUBLET` |
+| `contact_person`| String | 100 | Yes | No | No | None | None | Contact Name | `Hendra Gunawan` |
+| `phone` | String | 20 | Yes | No | No | None | None | Contact Phone | `+62811223344` |
+| `email` | String | 100 | Yes | No | No | None | None | Vendor Email | `info@autoglass.co.id` |
+| `address` | String | 255 | Yes | No | No | None | None | Office Address | `Jl. Industri No. 12` |
+| `created_at` | Datetime | 24 | No | Yes | No | `CURRENT` | None | Record creation | `2026-07-28T08:00:00Z` |
+| `created_by` | String | 50 | No | Yes | No | `SYSTEM` | None | Creator identifier | `usr-admin` |
+| `updated_at` | Datetime | 24 | No | Yes | No | `CURRENT` | None | Last update time | `2026-07-28T08:00:00Z` |
+| `updated_by` | String | 50 | No | Yes | No | `SYSTEM` | None | Updater identifier | `usr-admin` |
+| `is_active` | Boolean | 5 | No | Yes | No | `TRUE` | None | Active status flag | `TRUE` |
+| `is_deleted` | Boolean | 5 | No | Yes | No | `FALSE` | None | Soft delete flag | `FALSE` |
+| `deleted_at` | Datetime | 24 | Yes | No | No | `NULL` | None | Soft deletion time | `NULL` |
+| `deleted_by` | String | 50 | Yes | No | No | `NULL` | None | Soft deleter ID | `NULL` |
+
+---
+
+### 4.4 MASTER_STALL Table Specification
+
+#### Purpose
+Registers physical workshop bays, preparation stalls, spray booths, and polishing areas.
+
+#### Business Function
+Controls stall capacity allocation and physical job placement on Digital JPCB.
+
+#### Primary Key
+- `call_id` (INTEGER, Auto-increment)
+
+#### Relationships
+- **Parent To:** `JOB_PROCESS` (`stall_id`).
+- **Child To:** None.
+
+#### Field Dictionary
+
+| Field Name | Data Type | Length | Nullable | Required | Unique | Default Value | Lookup Reference | Description | Example Value |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `call_id` | Integer | 10 | No | Yes | Yes | Auto-Seq | None | Primary Key | `40676` |
+| `stall_id` | String | 30 | No | Yes | Yes | None | None | Business Stall ID | `STL-BOOTH-01` |
+| `stall_name` | String | 50 | No | Yes | No | None | None | Stall Display Name | `Spray Booth 1` |
+| `stall_type` | String | 30 | No | Yes | No | None | `LOOKUP.STALL_TYPE` | Type (BODY, PREP, BOOTH, POLISH) | `SPRAY_BOOTH` |
+| `max_capacity` | Integer | 3 | No | Yes | No | `1` | None | Maximum vehicles | `1` |
+| `created_at` | Datetime | 24 | No | Yes | No | `CURRENT` | None | Record creation | `2026-07-28T08:00:00Z` |
+| `created_by` | String | 50 | No | Yes | No | `SYSTEM` | None | Creator identifier | `usr-admin` |
+| `updated_at` | Datetime | 24 | No | Yes | No | `CURRENT` | None | Last update time | `2026-07-28T08:00:00Z` |
+| `updated_by` | String | 50 | No | Yes | No | `SYSTEM` | None | Updater identifier | `usr-admin` |
+| `is_active` | Boolean | 5 | No | Yes | No | `TRUE` | None | Active status flag | `TRUE` |
+| `is_deleted` | Boolean | 5 | No | Yes | No | `FALSE` | None | Soft delete flag | `FALSE` |
+| `deleted_at` | Datetime | 24 | Yes | No | No | `NULL` | None | Soft deletion time | `NULL` |
+| `deleted_by` | String | 50 | Yes | No | No | `NULL` | None | Soft deleter ID | `NULL` |
+
+---
+
+### 4.5 MASTER_CUSTOMER Table Specification
+
+#### Purpose
+Stores customer profile records, contact data, customer type (Individual/Corporate), and tax details.
+
+#### Primary Key
+- `call_id` (INTEGER, Auto-increment)
+
+#### Relationships
+- **Parent To:** `JOB_HEADER` (`customer_id`), `MASTER_VEHICLE` (`customer_id`).
+
+#### Field Dictionary
+
+| Field Name | Data Type | Length | Nullable | Required | Unique | Default Value | Lookup Reference | Description | Example Value |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `call_id` | Integer | 10 | No | Yes | Yes | Auto-Seq | None | Primary Key | `40677` |
+| `customer_id` | String | 30 | No | Yes | Yes | None | None | Business Customer ID | `CUST-9012` |
+| `customer_name`| String | 100 | No | Yes | No | None | None | Customer Name | `Ahmad Subagja` |
+| `customer_type`| String | 20 | No | Yes | No | `INDIVIDUAL` | `LOOKUP.CUST_TYPE` | Type (INDIVIDUAL, CORPORATE) | `INDIVIDUAL` |
+| `phone` | String | 20 | No | Yes | No | None | None | Primary Phone | `+6281234567890` |
+| `email` | String | 100 | Yes | No | No | None | None | Customer Email | `ahmad@gmail.com` |
+| `tax_id` | String | 30 | Yes | No | No | None | None | Tax ID / NPWP | `01.234.567.8-901` |
+| `address` | String | 255 | Yes | No | No | None | None | Street Address | `Jl. Sudirman No. 45` |
+| `created_at` | Datetime | 24 | No | Yes | No | `CURRENT` | None | Record creation | `2026-07-28T08:00:00Z` |
+| `created_by` | String | 50 | No | Yes | No | `SYSTEM` | None | Creator identifier | `usr-advisor` |
+| `updated_at` | Datetime | 24 | No | Yes | No | `CURRENT` | None | Last update time | `2026-07-28T08:00:00Z` |
+| `updated_by` | String | 50 | No | Yes | No | `SYSTEM` | None | Updater identifier | `usr-advisor` |
+| `is_active` | Boolean | 5 | No | Yes | No | `TRUE` | None | Active status flag | `TRUE` |
+| `is_deleted` | Boolean | 5 | No | Yes | No | `FALSE` | None | Soft delete flag | `FALSE` |
+| `deleted_at` | Datetime | 24 | Yes | No | No | `NULL` | None | Soft deletion time | `NULL` |
+| `deleted_by` | String | 50 | Yes | No | No | `NULL` | None | Soft deleter ID | `NULL` |
+
+---
+
+### 4.6 MASTER_VEHICLE Table Specification
+
+#### Purpose
+Stores vehicle specifications, VIN, license plate, color code, manufacture year, and owner link.
+
+#### Primary Key
+- `call_id` (INTEGER, Auto-increment)
+
+#### Relationships
+- **Parent To:** `JOB_HEADER` (`vehicle_id`).
+- **Child To:** `MASTER_CUSTOMER` (`customer_id`).
+
+#### Field Dictionary
+
+| Field Name | Data Type | Length | Nullable | Required | Unique | Default Value | Lookup Reference | Description | Example Value |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `call_id` | Integer | 10 | No | Yes | Yes | Auto-Seq | None | Primary Key | `40678` |
+| `vehicle_id` | String | 30 | No | Yes | Yes | None | None | Business Vehicle ID | `VEH-8812` |
+| `customer_id` | String | 30 | No | Yes | No | None | `MASTER_CUSTOMER.customer_id` | FK to Customer | `CUST-9012` |
+| `plate_no` | String | 15 | No | Yes | No | None | None | License Plate No | `B 1234 CDG` |
+| `vin_no` | String | 17 | No | Yes | Yes | None | None | 17-Char VIN | `MHMF1344078901234` |
+| `make` | String | 30 | No | Yes | No | None | None | Vehicle Make | `Toyota` |
+| `model` | String | 50 | No | Yes | No | None | None | Vehicle Model | `Fortuner 2.8 VRZ` |
+| `color_code` | String | 30 | Yes | No | No | None | None | Paint Color Code | `070 - White Pearl` |
+| `year` | Integer | 4 | Yes | No | No | None | None | Manufacture Year | `2023` |
+| `created_at` | Datetime | 24 | No | Yes | No | `CURRENT` | None | Record creation | `2026-07-28T08:00:00Z` |
+| `created_by` | String | 50 | No | Yes | No | `SYSTEM` | None | Creator identifier | `usr-advisor` |
+| `updated_at` | Datetime | 24 | No | Yes | No | `CURRENT` | None | Last update time | `2026-07-28T08:00:00Z` |
+| `updated_by` | String | 50 | No | Yes | No | `SYSTEM` | None | Updater identifier | `usr-advisor` |
+| `is_active` | Boolean | 5 | No | Yes | No | `TRUE` | None | Active status flag | `TRUE` |
+| `is_deleted` | Boolean | 5 | No | Yes | No | `FALSE` | None | Soft delete flag | `FALSE` |
+| `deleted_at` | Datetime | 24 | Yes | No | No | `NULL` | None | Soft deletion time | `NULL` |
+| `deleted_by` | String | 50 | Yes | No | No | `NULL` | None | Soft deleter ID | `NULL` |
+
+---
+
+### 4.7 MASTER_PROCESS Table Specification
+
+#### Purpose
+Defines standard repair workflow stages, standard lead times, sequence numbers, and milestone gates.
+
+#### Primary Key
+- `call_id` (INTEGER, Auto-increment)
+
+#### Field Dictionary
+
+| Field Name | Data Type | Length | Nullable | Required | Unique | Default Value | Lookup Reference | Description | Example Value |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `call_id` | Integer | 10 | No | Yes | Yes | Auto-Seq | None | Primary Key | `40679` |
+| `process_id` | String | 30 | No | Yes | Yes | None | None | Business Process ID| `PRC-004` |
+| `process_code` | String | 30 | No | Yes | Yes | None | None | Stage Code | `SPRAY_BOOTH` |
+| `process_name` | String | 50 | No | Yes | No | None | None | Stage Display Name | `Spray Booth Painting`|
+| `sequence_no` | Integer | 3 | No | Yes | No | `1` | None | Sequential Order | `4` |
+| `standard_duration`| Decimal | 6,2| No | Yes | No | `1.0` | None | Standard Hours | `3.0` |
+| `created_at` | Datetime | 24 | No | Yes | No | `CURRENT` | None | Record creation | `2026-07-28T08:00:00Z` |
+| `created_by` | String | 50 | No | Yes | No | `SYSTEM` | None | Creator identifier | `usr-admin` |
+| `updated_at` | Datetime | 24 | No | Yes | No | `CURRENT` | None | Last update time | `2026-07-28T08:00:00Z` |
+| `updated_by` | String | 50 | No | Yes | No | `SYSTEM` | None | Updater identifier | `usr-admin` |
+| `is_active` | Boolean | 5 | No | Yes | No | `TRUE` | None | Active status flag | `TRUE` |
+| `is_deleted` | Boolean | 5 | No | Yes | No | `FALSE` | None | Soft delete flag | `FALSE` |
+| `deleted_at` | Datetime | 24 | Yes | No | No | `NULL` | None | Soft deletion time | `NULL` |
+| `deleted_by` | String | 50 | Yes | No | No | `NULL` | None | Soft deleter ID | `NULL` |
+
+---
+
+### 4.8 MASTER_PANEL Table Specification
+
+#### Purpose
+Registers standardized vehicle body panels (e.g., Front Bumper, Hood, Front Left Fender, Rear Door).
+
+#### Primary Key
+- `call_id` (INTEGER, Auto-increment)
+
+#### Field Dictionary
+
+| Field Name | Data Type | Length | Nullable | Required | Unique | Default Value | Lookup Reference | Description | Example Value |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `call_id` | Integer | 10 | No | Yes | Yes | Auto-Seq | None | Primary Key | `40680` |
+| `panel_id` | String | 30 | No | Yes | Yes | None | None | Business Panel ID | `PNL-001` |
+| `panel_code` | String | 30 | No | Yes | Yes | None | None | Panel Code | `FRONT_BUMPER` |
+| `panel_name` | String | 50 | No | Yes | No | None | None | Panel Display Name | `Front Bumper` |
+| `created_at` | Datetime | 24 | No | Yes | No | `CURRENT` | None | Record creation | `2026-07-28T08:00:00Z` |
+| `created_by` | String | 50 | No | Yes | No | `SYSTEM` | None | Creator identifier | `usr-admin` |
+| `updated_at` | Datetime | 24 | No | Yes | No | `CURRENT` | None | Last update time | `2026-07-28T08:00:00Z` |
+| `updated_by` | String | 50 | No | Yes | No | `SYSTEM` | None | Updater identifier | `usr-admin` |
+| `is_active` | Boolean | 5 | No | Yes | No | `TRUE` | None | Active status flag | `TRUE` |
+| `is_deleted` | Boolean | 5 | No | Yes | No | `FALSE` | None | Soft delete flag | `FALSE` |
+| `deleted_at` | Datetime | 24 | Yes | No | No | `NULL` | None | Soft deletion time | `NULL` |
+| `deleted_by` | String | 50 | Yes | No | No | `NULL` | None | Soft deleter ID | `NULL` |
+
+---
+
+### 4.9 MASTER_DAMAGE_TYPE Table Specification
+
+#### Purpose
+Defines body paint damage classifications (e.g., Scratch, Dent, Tear, Rust, Alignment Distortion).
+
+#### Primary Key
+- `call_id` (INTEGER, Auto-increment)
+
+#### Field Dictionary
+
+| Field Name | Data Type | Length | Nullable | Required | Unique | Default Value | Lookup Reference | Description | Example Value |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `call_id` | Integer | 10 | No | Yes | Yes | Auto-Seq | None | Primary Key | `40681` |
+| `damage_type_id`| String | 30 | No | Yes | Yes | None | None | Business Damage Type ID | `DMG-002` |
+| `damage_code` | String | 30 | No | Yes | Yes | None | None | Damage Code | `DENT_MEDIUM` |
+| `damage_name` | String | 50 | No | Yes | No | None | None | Damage Display Name| `Medium Body Dent` |
+| `created_at` | Datetime | 24 | No | Yes | No | `CURRENT` | None | Record creation | `2026-07-28T08:00:00Z` |
+| `created_by` | String | 50 | No | Yes | No | `SYSTEM` | None | Creator identifier | `usr-admin` |
+| `updated_at` | Datetime | 24 | No | Yes | No | `CURRENT` | None | Last update time | `2026-07-28T08:00:00Z` |
+| `updated_by` | String | 50 | No | Yes | No | `SYSTEM` | None | Updater identifier | `usr-admin` |
+| `is_active` | Boolean | 5 | No | Yes | No | `TRUE` | None | Active status flag | `TRUE` |
+| `is_deleted` | Boolean | 5 | No | Yes | No | `FALSE` | None | Soft delete flag | `FALSE` |
+| `deleted_at` | Datetime | 24 | Yes | No | No | `NULL` | None | Soft deletion time | `NULL` |
+| `deleted_by` | String | 50 | Yes | No | No | `NULL` | None | Soft deleter ID | `NULL` |
+
+---
+
+## 5. Lookup Tables Specification
+
+---
+
+### 5.1 LOOKUP Architecture & Usage
+
+The `LOOKUP` table maintains standardized system enums, status lists, drop-down options, and display configurations across the BPMS workspace.
+
+#### Primary Key
+- `call_id` (INTEGER, Auto-increment)
+
+#### Relationships
+- **Parent To:** Referenced by all transactional sheets (`JOB_HEADER`, `JOB_PROCESS`, `JOB_STOP`, `DELIVERY`).
+
+#### Field Dictionary
+
+| Field Name | Data Type | Length | Nullable | Required | Unique | Default Value | Lookup Reference | Description | Example Value |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `call_id` | Integer | 10 | No | Yes | Yes | Auto-Seq | None | Primary Key | `40682` |
+| `lookup_id` | String | 30 | No | Yes | Yes | None | None | Business Lookup ID | `LKP-102` |
+| `category` | String | 50 | No | Yes | No | None | None | Enum Category Group | `JOB_STATUS` |
+| `code` | String | 50 | No | Yes | No | None | None | Standard Enum Code | `IN_PROGRESS` |
+| `label` | String | 100 | No | Yes | No | None | None | Human UI Label | `In Progress` |
+| `display_order` | Integer | 5 | No | Yes | No | `1` | None | UI Sequence Order | `3` |
+| `color_hex` | String | 7 | Yes | No | No | `#3B82F6` | None | UI Color Badge | `#10B981` |
+| `created_at` | Datetime | 24 | No | Yes | No | `CURRENT` | None | Record creation | `2026-07-28T08:00:00Z` |
+| `created_by` | String | 50 | No | Yes | No | `SYSTEM` | None | Creator identifier | `usr-admin` |
+| `updated_at` | Datetime | 24 | No | Yes | No | `CURRENT` | None | Last update time | `2026-07-28T08:00:00Z` |
+| `updated_by` | String | 50 | No | Yes | No | `SYSTEM` | None | Updater identifier | `usr-admin` |
+| `is_active` | Boolean | 5 | No | Yes | No | `TRUE` | None | Active status flag | `TRUE` |
+| `is_deleted` | Boolean | 5 | No | Yes | No | `FALSE` | None | Soft delete flag | `FALSE` |
+| `deleted_at` | Datetime | 24 | Yes | No | No | `NULL` | None | Soft deletion time | `NULL` |
+| `deleted_by` | String | 50 | Yes | No | No | `NULL` | None | Soft deleter ID | `NULL` |
+
+---
+
+### 5.2 Core Enum Reference Categories
+
+| Category | Enum Codes | Business Description |
+| :--- | :--- | :--- |
+| **`CLAIM_TYPE`** | `INSURANCE`, `CASH`, `WARRANTY`, `INTERNAL` | Defines financial payer stream for the work order |
+| **`SERVICE_TYPE`** | `BODY_PAINT`, `EXPRESS_REPAIR`, `SUBLET_ONLY`, `INSPECTION` | Defines scope classification for service execution |
+| **`REPAIR_LEVEL`** | `LIGHT` (1-2 Panels), `MEDIUM` (3-5 Panels), `HEAVY` (>5 Panels) | Sets standard lead times and SLA calculation multiplier |
+| **`JOB_STATUS`** | `REGISTERED`, `READY_FOR_PROD`, `IN_PROGRESS`, `ON_HOLD`, `QC_PENDING`, `COMPLETED`, `DELIVERED` | Top-level work order lifecycle state |
+| **`STOP_REASON`** | `WAITING_PARTS`, `WAITING_INSURANCE`, `WAITING_CUSTOMER`, `SUBLET_EXTERNAL` | Reason codes for triggering Job Stoppage & SLA pause |
+| **`PART_STATUS`** | `REQUESTED`, `ORDERED`, `RECEIVED`, `INSTALLED` | Life cycle status of requisitioned spare parts |
+
+---
+
+## 6. Job & Transactional Tables Specification
+
+---
+
+### 6.1 JOB_HEADER Table Specification
+
+#### Purpose
+Master work order table storing vehicle intake, customer links, insurance claim details, cost estimates, repair intensity classification, and overall repair status.
+
+#### Primary Key
+- `call_id` (INTEGER, Auto-increment)
+
+#### Updated Fields Included
+- `claim_type`, `insurance_claim_no`, `estimation_amount`, `actual_amount`, `service_type`, `repair_level`, `vehicle_in_date`, `vehicle_out_date`, `remark`.
+
+#### Field Dictionary
+
+| Field Name | Data Type | Length | Nullable | Required | Unique | Default Value | Lookup Reference | Description | Example Value |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `call_id` | Integer | 10 | No | Yes | Yes | Auto-Seq | None | Primary Key | `40683` |
+| `job_id` | String | 30 | No | Yes | Yes | None | None | Business Job ID | `JOB-2026-0042` |
+| `job_no` | String | 30 | No | Yes | Yes | None | None | Work Order No | `WO-2026-07-0089` |
+| `customer_id` | String | 30 | No | Yes | No | None | `MASTER_CUSTOMER.customer_id` | FK Customer | `CUST-9012` |
+| `vehicle_id` | String | 30 | No | Yes | No | None | `MASTER_VEHICLE.vehicle_id` | FK Vehicle | `VEH-8812` |
+| `plate_no` | String | 15 | No | Yes | No | None | None | License Plate No | `B 1234 CDG` |
+| `vin_no` | String | 17 | No | Yes | No | None | None | 17-Char VIN | `MHMF1344078901234` |
+| `claim_type` | String | 20 | No | Yes | No | `CASH` | `LOOKUP.CLAIM_TYPE` | Claim Type | `INSURANCE` |
+| `insurance_id` | String | 30 | Yes | No | No | None | `MASTER_VENDOR.vendor_id` | FK Insurance Company | `VND-INS-002` |
+| `insurance_claim_no`| String | 50 | Yes | No | No | None | None | Claim Reference No | `CLM-2026-8812` |
+| `estimation_amount`| Decimal | 12,2| No | Yes | No | `0.00` | None | Initial Estimate Cost | `18500000.00` |
+| `actual_amount` | Decimal | 12,2| No | Yes | No | `0.00` | None | Final Invoice Amount | `18000000.00` |
+| `service_type` | String | 30 | No | Yes | No | `BODY_PAINT` | `LOOKUP.SERVICE_TYPE` | Service Type | `BODY_PAINT` |
+| `repair_level` | String | 20 | No | Yes | No | `LIGHT` | `LOOKUP.REPAIR_LEVEL` | Repair Intensity | `MEDIUM` |
+| `status_id` | String | 30 | No | Yes | No | `REGISTERED`| `LOOKUP.JOB_STATUS` | Work Order Status | `IN_PROGRESS` |
+| `current_process_id`| String | 30 | Yes | No | No | None | `MASTER_PROCESS.process_id` | Current Active Stage | `PRC-004` |
+| `advisor_id` | String | 30 | No | Yes | No | None | `MASTER_USER.user_id` | Service Advisor ID | `USR-102` |
+| `vehicle_in_date` | Datetime | 24 | No | Yes | No | `CURRENT` | None | Vehicle Intake Time | `2026-07-28T08:00:00Z` |
+| `vehicle_out_date` | Datetime | 24 | Yes | No | No | `NULL` | None | Vehicle Handover Time | `2026-08-05T16:30:00Z` |
+| `promised_delivery_date`| Datetime | 24 | No | Yes | No | None | None | Promised SLA Date | `2026-08-05T17:00:00Z` |
+| `remark` | String | 255 | Yes | No | No | None | None | Operational Remarks | `Front bumper replacement` |
+| `created_at` | Datetime | 24 | No | Yes | No | `CURRENT` | None | Record creation | `2026-07-28T08:00:00Z` |
+| `created_by` | String | 50 | No | Yes | No | `SYSTEM` | None | Creator identifier | `usr-advisor` |
+| `updated_at` | Datetime | 24 | No | Yes | No | `CURRENT` | None | Last update time | `2026-07-28T08:00:00Z` |
+| `updated_by` | String | 50 | No | Yes | No | `SYSTEM` | None | Updater identifier | `usr-advisor` |
+| `is_active` | Boolean | 5 | No | Yes | No | `TRUE` | None | Active status flag | `TRUE` |
+| `is_deleted` | Boolean | 5 | No | Yes | No | `FALSE` | None | Soft delete flag | `FALSE` |
+| `deleted_at` | Datetime | 24 | Yes | No | No | `NULL` | None | Soft deletion time | `NULL` |
+| `deleted_by` | String | 50 | Yes | No | No | `NULL` | None | Soft deleter ID | `NULL` |
+
+---
+
+### 6.2 JOB_PROCESS Table Specification (Single Source of Truth)
+
+#### Purpose
+Tracks active process stage executions, bay occupancy, technician assignments, queue position, durations, and photo attachments.
+
+#### Architectural Core: Single Source of Truth
+`JOB_PROCESS` serves as the absolute **Single Source of Truth** for:
+1. **Digital JPCB:** Directly renders active Kanban columns, queue ordering (`queue_position`), bay allocations (`stall_id`), and card statuses (`is_current`, `is_completed`).
+2. **Dashboard:** Supplies real-time WIP metrics, bottleneck indicators, and active stall utilization.
+3. **Production Status:** Identifies exact vehicle location and operational state across shop-floor tablets.
+4. **Timeline & Gantt:** Provides start/finish timestamps (`start_at`, `finish_at`) for actual versus estimated duration comparison.
+5. **KPI & Reporting:** Computes technician efficiency, stage cycle times, and rework rates (`rework_count`).
+
+#### Primary Key
+- `call_id` (INTEGER, Auto-increment)
+
+#### Field Dictionary
+
+| Field Name | Data Type | Length | Nullable | Required | Unique | Default Value | Lookup Reference | Description | Example Value |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `call_id` | Integer | 10 | No | Yes | Yes | Auto-Seq | None | Primary Key | `40684` |
+| `process_id` | String | 30 | No | Yes | Yes | None | None | Business Stage ID | `PRC-JOB-8821` |
+| `job_id` | String | 30 | No | Yes | No | None | `JOB_HEADER.job_id` | FK Work Order | `JOB-2026-0042` |
+| `process_code` | String | 30 | No | Yes | No | None | `MASTER_PROCESS.process_code`| Stage Code | `SPRAY_BOOTH` |
+| `queue_position` | Integer | 5 | No | Yes | No | `1` | None | JPCB Column Order | `2` |
+| `stall_id` | String | 30 | Yes | No | No | None | `MASTER_STALL.stall_id` | Assigned Bay | `STL-BOOTH-01` |
+| `vendor_id` | String | 30 | Yes | No | No | None | `MASTER_VENDOR.vendor_id` | FK Sublet Vendor | `VND-005` |
+| `technician_id` | String | 30 | Yes | No | No | None | `MASTER_USER.user_id` | Assigned Technician | `USR-204` |
+| `estimated_duration`| Decimal | 6,2| No | Yes | No | `1.0` | None | Target Hours | `3.0` |
+| `actual_duration` | Decimal | 6,2| Yes | No | No | `0.0` | None | Actual Hours Elapsed | `2.8` |
+| `start_at` | Datetime | 24 | Yes | No | No | `NULL` | None | Actual Start Time | `2026-07-28T09:00:00Z` |
+| `finish_at` | Datetime | 24 | Yes | No | No | `NULL` | None | Actual Finish Time | `2026-07-28T11:48:00Z` |
+| `start_by` | String | 50 | Yes | No | No | `NULL` | `MASTER_USER.user_id` | Started By User ID | `USR-204` |
+| `finish_by` | String | 50 | Yes | No | No | `NULL` | `MASTER_USER.user_id` | Finished By User ID| `USR-204` |
+| `rework_count` | Integer | 3 | No | Yes | No | `0` | None | Times Reworked | `1` |
+| `is_current` | Boolean | 5 | No | Yes | No | `FALSE` | None | Currently Active Stage | `TRUE` |
+| `is_completed` | Boolean | 5 | No | Yes | No | `FALSE` | None | Stage Completed Flag | `FALSE` |
+| `status_id` | String | 30 | No | Yes | No | `PENDING` | `LOOKUP.STAGE_STATUS` | Stage Status | `IN_PROGRESS` |
+| `waiting_reason` | String | 100 | Yes | No | No | None | `LOOKUP.STOP_REASON` | Reason if Stalled | `WAITING_PARTS` |
+| `photo_before` | String | 255 | Yes | No | No | None | None | Cloud URL Before Stage | `https://cdn.bpms/p1.jpg` |
+| `photo_after` | String | 255 | Yes | No | No | None | None | Cloud URL After Stage | `https://cdn.bpms/p2.jpg` |
+| `remark` | String | 255 | Yes | No | No | None | None | Stage Notes | `Base coat applied` |
+| `created_at` | Datetime | 24 | No | Yes | No | `CURRENT` | None | Record creation | `2026-07-28T08:00:00Z` |
+| `created_by` | String | 50 | No | Yes | No | `SYSTEM` | None | Creator identifier | `usr-foreman` |
+| `updated_at` | Datetime | 24 | No | Yes | No | `CURRENT` | None | Last update time | `2026-07-28T08:00:00Z` |
+| `updated_by` | String | 50 | No | Yes | No | `SYSTEM` | None | Updater identifier | `usr-foreman` |
+| `is_active` | Boolean | 5 | No | Yes | No | `TRUE` | None | Active status flag | `TRUE` |
+| `is_deleted` | Boolean | 5 | No | Yes | No | `FALSE` | None | Soft delete flag | `FALSE` |
+| `deleted_at` | Datetime | 24 | Yes | No | No | `NULL` | None | Soft deletion time | `NULL` |
+| `deleted_by` | String | 50 | Yes | No | No | `NULL` | None | Soft deleter ID | `NULL` |
+
+---
+
+### 6.3 JOB_PROCESS_HISTORY Table Specification
+
+#### Purpose
+Stores an immutable historical log of every stage transition, technician re-assignment, duration variance, and queue movement.
+
+#### Primary Key
+- `call_id` (INTEGER, Auto-increment)
+
+#### Field Dictionary
+
+| Field Name | Data Type | Length | Nullable | Required | Unique | Default Value | Lookup Reference | Description | Example Value |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `call_id` | Integer | 10 | No | Yes | Yes | Auto-Seq | None | Primary Key | `40685` |
+| `history_id` | String | 30 | No | Yes | Yes | None | None | Business History ID | `HIS-9901` |
+| `process_id` | String | 30 | No | Yes | No | None | `JOB_PROCESS.process_id` | FK Job Process | `PRC-JOB-8821` |
+| `job_id` | String | 30 | No | Yes | No | None | `JOB_HEADER.job_id` | FK Work Order | `JOB-2026-0042` |
+| `process_code` | String | 30 | No | Yes | No | None | `MASTER_PROCESS.process_code`| Stage Code | `BODY_REPAIR` |
+| `technician_id` | String | 30 | Yes | No | No | None | `MASTER_USER.user_id` | Technician ID | `USR-202` |
+| `start_at` | Datetime | 24 | No | Yes | No | None | None | Start Timestamp | `2026-07-28T08:00:00Z` |
+| `finish_at` | Datetime | 24 | No | Yes | No | None | None | Finish Timestamp | `2026-07-28T11:00:00Z` |
+| `duration_hours` | Decimal | 6,2| No | Yes | No | `0.0` | None | Actual Duration Hours| `3.0` |
+| `variance_hours` | Decimal | 6,2| No | Yes | No | `0.0` | None | Duration vs Standard | `0.5` |
+| `transition_reason`| String| 100 | Yes | No | No | None | None | Reason for transition| `STAGE_ADVANCED` |
+| `created_at` | Datetime | 24 | No | Yes | No | `CURRENT` | None | Record creation | `2026-07-28T11:00:00Z` |
+| `created_by` | String | 50 | No | Yes | No | `SYSTEM` | None | Creator identifier | `USR-202` |
+
+---
+
+### 6.4 JOB_DAMAGE Table Specification
+
+#### Purpose
+Stores damaged body panel mappings, damage intensity types, repair methods (Repair/Replace), and estimated labor units per panel.
+
+#### Primary Key
+- `call_id` (INTEGER, Auto-increment)
+
+#### Field Dictionary
+
+| Field Name | Data Type | Length | Nullable | Required | Unique | Default Value | Lookup Reference | Description | Example Value |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `call_id` | Integer | 10 | No | Yes | Yes | Auto-Seq | None | Primary Key | `40686` |
+| `damage_id` | String | 30 | No | Yes | Yes | None | None | Business Damage ID | `DMG-JOB-001` |
+| `job_id` | String | 30 | No | Yes | No | None | `JOB_HEADER.job_id` | FK Work Order | `JOB-2026-0042` |
+| `panel_id` | String | 30 | No | Yes | No | None | `MASTER_PANEL.panel_id` | FK Panel | `PNL-001` |
+| `damage_type_id`| String | 30 | No | Yes | No | None | `MASTER_DAMAGE_TYPE.damage_type_id`| FK Damage Type | `DMG-002` |
+| `repair_action` | String | 20 | No | Yes | No | `REPAIR` | `LOOKUP.REPAIR_ACTION`| Action (REPAIR, REPLACE)| `REPLACE` |
+| `estimated_cost`| Decimal | 10,2| No | Yes | No | `0.00` | None | Panel Cost Estimate | `2450000.00` |
+| `created_at` | Datetime | 24 | No | Yes | No | `CURRENT` | None | Record creation | `2026-07-28T08:00:00Z` |
+| `created_by` | String | 50 | No | Yes | No | `SYSTEM` | None | Creator identifier | `usr-advisor` |
+
+---
+
+### 6.5 JOB_PHOTO Table Specification
+
+#### Purpose
+Stores cloud storage URLs for vehicle intake damage photos, in-progress stage photos, QC defect attachments, and handover photos.
+
+#### Primary Key
+- `call_id` (INTEGER, Auto-increment)
+
+#### Field Dictionary
+
+| Field Name | Data Type | Length | Nullable | Required | Unique | Default Value | Lookup Reference | Description | Example Value |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `call_id` | Integer | 10 | No | Yes | Yes | Auto-Seq | None | Primary Key | `40687` |
+| `photo_id` | String | 30 | No | Yes | Yes | None | None | Business Photo ID | `PHT-8812` |
+| `job_id` | String | 30 | No | Yes | No | None | `JOB_HEADER.job_id` | FK Work Order | `JOB-2026-0042` |
+| `process_id` | String | 30 | Yes | No | No | None | `JOB_PROCESS.process_id` | FK Stage (if applicable)| `PRC-JOB-8821` |
+| `photo_type` | String | 30 | No | Yes | No | `INTAKE` | `LOOKUP.PHOTO_TYPE` | Type (INTAKE, QC, HANDOVER)| `INTAKE` |
+| `file_url` | String | 255 | No | Yes | No | None | None | Cloud Storage URL | `https://cdn.bpms/f.jpg`|
+| `description` | String | 255 | Yes | No | No | None | None | Photo Notes | `Front bumper scratch` |
+| `created_at` | Datetime | 24 | No | Yes | No | `CURRENT` | None | Record creation | `2026-07-28T08:00:00Z` |
+| `created_by` | String | 50 | No | Yes | No | `SYSTEM` | None | Creator identifier | `usr-advisor` |
+
+---
+
+### 6.6 JOB_DOCUMENT Table Specification
+
+#### Purpose
+Stores digital files, insurance claim approvals, work order PDFs, gate passes, and customer digital signatures.
+
+#### Primary Key
+- `call_id` (INTEGER, Auto-increment)
+
+#### Field Dictionary
+
+| Field Name | Data Type | Length | Nullable | Required | Unique | Default Value | Lookup Reference | Description | Example Value |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `call_id` | Integer | 10 | No | Yes | Yes | Auto-Seq | None | Primary Key | `40688` |
+| `document_id` | String | 30 | No | Yes | Yes | None | None | Business Document ID| `DOC-1002` |
+| `job_id` | String | 30 | No | Yes | No | None | `JOB_HEADER.job_id` | FK Work Order | `JOB-2026-0042` |
+| `doc_type` | String | 30 | No | Yes | No | `WORK_ORDER`| `LOOKUP.DOC_TYPE` | Type (CLAIM_LETTER, GATE_PASS)| `CLAIM_LETTER` |
+| `file_name` | String | 100 | No | Yes | No | None | None | File Name | `claim_approval.pdf` |
+| `file_url` | String | 255 | No | Yes | No | None | None | Cloud Storage URL | `https://cdn.bpms/d.pdf`|
+| `created_at` | Datetime | 24 | No | Yes | No | `CURRENT` | None | Record creation | `2026-07-28T08:00:00Z` |
+| `created_by` | String | 50 | No | Yes | No | `SYSTEM` | None | Creator identifier | `usr-advisor` |
+
+---
+
+### 6.7 JOB_QC Table Specification
+
+#### Purpose
+Records Quality Control gateway checklist evaluations, inspector signatures, defect logs, and rework loop approvals.
+
+#### Primary Key
+- `call_id` (INTEGER, Auto-increment)
+
+#### Field Dictionary
+
+| Field Name | Data Type | Length | Nullable | Required | Unique | Default Value | Lookup Reference | Description | Example Value |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `call_id` | Integer | 10 | No | Yes | Yes | Auto-Seq | None | Primary Key | `40689` |
+| `qc_id` | String | 30 | No | Yes | Yes | None | None | Business QC ID | `QC-2026-089` |
+| `job_id` | String | 30 | No | Yes | No | None | `JOB_HEADER.job_id` | FK Work Order | `JOB-2026-0042` |
+| `process_id` | String | 30 | No | Yes | No | None | `JOB_PROCESS.process_id` | FK Stage | `PRC-JOB-8821` |
+| `inspector_id` | String | 30 | No | Yes | No | None | `MASTER_USER.user_id` | Inspector User ID | `USR-301` |
+| `checklist_code`| String | 50 | No | Yes | No | None | `LOOKUP.QC_CHECKLIST` | Checklist Item Code | `QC-PAINT-GLOSS` |
+| `is_passed` | Boolean | 5 | No | Yes | No | `TRUE` | None | Pass/Fail Flag | `FALSE` |
+| `defect_notes` | String | 255 | Yes | No | No | None | None | Defect Description | `Minor orange peel` |
+| `defect_photo_url`| String| 255 | Yes | No | No | None | None | Defect Photo URL | `https://cdn.bpms/q.jpg`|
+| `created_at` | Datetime | 24 | No | Yes | No | `CURRENT` | None | Record creation | `2026-07-28T12:00:00Z` |
+| `created_by` | String | 50 | No | Yes | No | `SYSTEM` | None | Creator identifier | `USR-301` |
+
+---
+
+### 6.8 JOB_STOP Table Specification
+
+#### Purpose
+Captures work stoppage events, reason codes (Waiting Parts, Waiting Insurance, Waiting Customer), hold duration, and SLA clock pauses.
+
+#### Primary Key
+- `call_id` (INTEGER, Auto-increment)
+
+#### Field Dictionary
+
+| Field Name | Data Type | Length | Nullable | Required | Unique | Default Value | Lookup Reference | Description | Example Value |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `call_id` | Integer | 10 | No | Yes | Yes | Auto-Seq | None | Primary Key | `40690` |
+| `stop_id` | String | 30 | No | Yes | Yes | None | None | Business Stop ID | `STP-2026-012` |
+| `job_id` | String | 30 | No | Yes | No | None | `JOB_HEADER.job_id` | FK Work Order | `JOB-2026-0042` |
+| `process_id` | String | 30 | No | Yes | No | None | `JOB_PROCESS.process_id` | FK Stage | `PRC-JOB-8821` |
+| `stop_reason` | String | 50 | No | Yes | No | None | `LOOKUP.STOP_REASON` | Reason Code | `WAITING_PARTS` |
+| `start_at` | Datetime | 24 | No | Yes | No | `CURRENT` | None | Stoppage Start | `2026-07-28T10:00:00Z` |
+| `resolved_at` | Datetime | 24 | Yes | No | No | `NULL` | None | Stoppage Resolution | `2026-07-29T14:30:00Z` |
+| `stopped_hours` | Decimal | 6,2| Yes | No | No | `0.0` | None | Total Halted Hours | `28.5` |
+| `created_at` | Datetime | 24 | No | Yes | No | `CURRENT` | None | Record creation | `2026-07-28T10:00:00Z` |
+| `created_by` | String | 50 | No | Yes | No | `SYSTEM` | None | Creator identifier | `usr-advisor` |
+
+---
+
+### 6.9 DELIVERY Table Specification
+
+#### Purpose
+Records vehicle final handover details, digital gate pass issuance, invoice settlement status, and customer satisfaction ratings.
+
+#### Primary Key
+- `call_id` (INTEGER, Auto-increment)
+
+#### Field Dictionary
+
+| Field Name | Data Type | Length | Nullable | Required | Unique | Default Value | Lookup Reference | Description | Example Value |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `call_id` | Integer | 10 | No | Yes | Yes | Auto-Seq | None | Primary Key | `40691` |
+| `delivery_id` | String | 30 | No | Yes | Yes | None | None | Business Delivery ID | `DEL-2026-044` |
+| `job_id` | String | 30 | No | Yes | Yes | None | `JOB_HEADER.job_id` | FK Work Order | `JOB-2026-0042` |
+| `gate_pass_no` | String | 30 | No | Yes | Yes | None | None | Gate Pass Reference | `GP-2026-07-0089` |
+| `recipient_name`| String | 100 | No | Yes | No | None | None | Person Taking Delivery | `Ahmad Subagja` |
+| `delivery_at` | Datetime | 24 | No | Yes | No | `CURRENT` | None | Actual Delivery Time | `2026-08-05T16:30:00Z` |
+| `invoice_no` | String | 50 | No | Yes | No | None | None | Invoice Reference No | `INV-2026-8812` |
+| `paid_amount` | Decimal | 12,2| No | Yes | No | `0.00` | None | Total Amount Collected | `18000000.00` |
+| `satisfaction_rating`| Integer| 1 | Yes | No | No | `5` | None | CSAT Rating (1-5) | `5` |
+| `signature_url` | String | 255 | Yes | No | No | None | None | Digital Signature URL | `https://cdn.bpms/s.png`|
+| `created_at` | Datetime | 24 | No | Yes | No | `CURRENT` | None | Record creation | `2026-08-05T16:30:00Z` |
+| `created_by` | String | 50 | No | Yes | No | `SYSTEM` | None | Creator identifier | `usr-advisor` |
+
+---
+
+### 6.10 LOG_ACTIVITY Table Specification
+
+#### Purpose
+Immutable append-only transaction log storing security events, user mutations, state transitions, and API activity.
+
+#### Primary Key
+- `call_id` (INTEGER, Auto-increment)
+
+#### Field Dictionary
+
+| Field Name | Data Type | Length | Nullable | Required | Unique | Default Value | Lookup Reference | Description | Example Value |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `call_id` | Integer | 10 | No | Yes | Yes | Auto-Seq | None | Primary Key | `40692` |
+| `log_id` | String | 30 | No | Yes | Yes | None | None | Business Log ID | `LOG-99201` |
+| `user_id` | String | 30 | No | Yes | No | None | `MASTER_USER.user_id` | Actor User ID | `USR-102` |
+| `action_code` | String | 50 | No | Yes | No | None | None | Executed Action | `ADVANCE_STAGE` |
+| `target_sheet` | String | 50 | No | Yes | No | None | None | Target Sheet | `JOB_PROCESS` |
+| `target_call_id`| Integer | 10 | No | Yes | No | None | None | Target Record Key | `40684` |
+| `payload_before`| String | 1000| Yes | No | No | None | None | JSON State Before | `{"status":"PENDING"}`|
+| `payload_after` | String | 1000| Yes | No | No | None | None | JSON State After | `{"status":"IN_PROGRESS"}`|
+| `created_at` | Datetime | 24 | No | Yes | No | `CURRENT` | None | Log Timestamp | `2026-07-28T09:00:00Z` |
+
+---
+
+## 7. Deprecation & Removal of Obsolete Source Tables
+
+The following legacy source sheets have been **permanently deprecated and removed** from the BPMS database specification:
+- `TIMELINE_SOURCE`
+- `KPI_SOURCE`
+- `DASHBOARD_SOURCE`
+
+### Architectural Reason for Removal
+Static pre-calculated source tables created sync latencies and data redundancy across Google Sheets. Under the refined BPMS v1.1 architecture, all JPCB Kanban views, executive dashboard metrics, production timelines, and KPI indicators are **calculated dynamically on-the-fly** directly from the transactional Single Source of Truth (`JOB_PROCESS`, `JOB_HEADER`, `JOB_PROCESS_HISTORY`). This guarantees 100% data consistency without background aggregation delay.
+
+---
+
+## 8. Logical Indexing Strategy
+
+To achieve sub-100ms response times over Google Sheets Range operations, BPMS implements a **Logical Indexing Strategy** in Apps Script memory (`CacheService`):
+
+| Index Key Field | Target Table | Primary Usage | Optimization Outcome |
 | :--- | :--- | :--- | :--- |
-| **`CONFIG`** | System Config | Stores global key-value configuration parameters & operational flags | Low (Static / Admin Updates) |
-| **`LOOKUP`** | Code Master | Maintains standard lookup codes, categories, and enum definitions | Low (Reference Data) |
-| **`MASTER`** | Master Data | Stores core workshop entities (Users, Technicians, Bays, Insurers) | Medium (Periodic Master Updates) |
-| **`JOB_HEADER`** | Core Work Orders | Central registry for vehicle repair jobs, intake data, and status | High (1 Row per Work Order) |
-| **`JOB_PROCESS`** | Active Process | Tracks current active stage progress and technician assignments | High (1 Row per Stage Instance) |
-| **`JOB_PROCESS_HISTORY`** | Audit History | Historical log of all stage transitions and duration metrics | Very High (Multiple Rows per Job) |
-| **`JOB_QC`** | Quality Assurance | Detailed checklist results, defect logs, and inspection sign-offs | Very High (Multiple Rows per Job) |
-| **`JOB_PART`** | Parts & Materials | Spare parts requisitions, paint mixing usage, and material ledger | Very High (Multiple Rows per Job) |
-| **`JOB_STOP`** | Stalls & Holds | Tracks job stoppage incidents, reasons, and resolution times | Medium-High (Incident Based) |
-| **`DELIVERY`** | Final Handover | Gate pass generation, customer sign-off, and invoice handoffs | High (1 Row per Completed Job) |
-| **`TIMELINE_SOURCE`** | Analytics Source | Flattened time-series source data for Gantt & JPCB timeline charts | High (Pre-aggregated Data) |
-| **`KPI_SOURCE`** | Analytics Source | Pre-calculated daily/weekly operational KPI performance indicators | Medium (Daily Summary Aggregates) |
-| **`LOG_ACTIVITY`** | Audit Log | Immutable system transaction audit trail for security and auditing | Very High (Append-Only Log) |
+| **`call_id`** | All Tables | Sequential Row Lookup by Primary Key | Direct row calculation: `row = call_id - offset` |
+| **`job_no` / `job_id`** | `JOB_HEADER`, `JOB_PROCESS` | Work Order queries | O(1) hash table lookup |
+| **`plate_no`** | `JOB_HEADER`, `MASTER_VEHICLE` | Intake vehicle lookup | Quick search without full sheet scan |
+| **`status_id`** | `JOB_HEADER` | Active JPCB board filter | Instant filter for active WIP repair orders |
+| **`process_id`** | `JOB_PROCESS` | Stage detail lookup | Fast join between process and history |
+| **`vendor_id`** | `JOB_PROCESS` | Sublet active work filter | Quick vendor assignment overview |
+| **`current_process_id`**| `JOB_HEADER` | Active stage tracking | Direct map to current active stage |
+| **`vehicle_in_date`** | `JOB_HEADER` | Date-range analytics query | Fast chronological row slicer |
 
 ---
 
-## 4. Detailed Table Specifications
+## 9. Google Apps Script Optimization & Performance Architecture
+
+To scale Google Sheets as an enterprise backend database, BPMS applies five core performance optimization patterns in Google Apps Script (`SheetService.gs`):
+
+### 9.1 Spreadsheet Structure & Sheet Naming
+- Workbooks enforce explicit tab names matching the schema exactly (`MASTER_USER`, `JOB_HEADER`, `JOB_PROCESS`).
+- Row 1 is frozen and reserved for standardized lowercase `snake_case` column headers.
+
+### 9.2 Range & I/O Minimization (Batch Operations)
+- **Batch Read (`getDisplayValues()` / `getValues()`):** Read the entire sheet or required column range into memory in a single API call. Never execute `getValue()` inside loops.
+- **Batch Write (`setValues()` / `appendRow()`):** Prepare output arrays in memory and commit modifications in a single `setValues()` batch call.
+
+### 9.3 In-Memory Caching (`CacheService`)
+- Frequently accessed reference data (`LOOKUP`, `MASTER_PROCESS`, `MASTER_STALL`) is cached in `CacheService` (TTL = 21,600 seconds / 6 hours).
+- Primary Key index maps (`job_id -> row_index`) are cached to eliminate full-sheet linear scans.
+
+### 9.4 Concurrency Control (`LockService`)
+- Critical transactional writes (e.g., stage advancement, gate pass generation, primary key generation) acquire a script lock via `LockService.getScriptLock().waitLock(10000)`.
+- Prevents race conditions during simultaneous shop-floor tablet updates.
+
+### 9.5 Search & Memory Hash Mapping
+- Upon sheet read, Apps Script builds an in-memory Map object (`key -> row_array`).
+- Subsequent queries filter against the in-memory array rather than issuing repetitive Google Spreadsheet API range requests.
 
 ---
 
-### 4.1 CONFIG Table Specification
+## 10. Audit & Data Lifecycle Management
 
-#### Purpose
-Stores global key-value configuration parameters, system operational flags, SLA thresholds, and environment settings.
-
-#### Relationships
-- **Parent To:** None (Global configuration provider).
-- **Child To:** None.
-
-#### Primary Key
-- `config_key` (String)
-
-#### Foreign Keys
-- None
-
-#### Business Rules
-- `config_key` must be unique across the entire table.
-- System critical keys (e.g., `MAX_BOOTH_CAPACITY`, `SLA_DEFAULT_HOURS`) cannot be deleted.
-
-#### Validation Rules
-- `is_active` must be `TRUE` for the parameter to be evaluated by the backend logic.
-
-#### Audit Fields
-- `created_at`, `created_by`, `updated_at`, `updated_by`, `is_deleted`
-
-#### Field Data Dictionary Table
-
-| Field Name | Data Type | Length | Nullable | Default Value | Description | Example |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `config_key` | String | 64 | No | None | Unique configuration key identifier | `SLA_SPRAY_BOOTH_HOURS` |
-| `config_value` | String | 255 | No | None | Configuration value string | `4.5` |
-| `data_type` | String | 20 | No | `STRING` | Data type parsing hint (STRING, NUMBER, BOOLEAN, JSON) | `NUMBER` |
-| `category` | String | 50 | No | `GENERAL` | Operational grouping category | `SLA_CONFIG` |
-| `description` | String | 255 | Yes | None | Human-readable description of configuration parameter | `Target max duration in spray booth` |
-| `is_active` | Boolean | 5 | No | `TRUE` | Active configuration flag | `TRUE` |
-| `created_at` | Timestamp | 24 | No | `CURRENT_TIMESTAMP` | Record creation UTC timestamp | `2026-07-28T07:40:42.000Z` |
-| `created_by` | String | 36 | No | `SYSTEM` | User ID who created the record | `usr-admin-01` |
-| `updated_at` | Timestamp | 24 | No | `CURRENT_TIMESTAMP` | Record last modification UTC timestamp | `2026-07-28T07:40:42.000Z` |
-| `updated_by` | String | 36 | No | `SYSTEM` | User ID who last updated the record | `usr-admin-01` |
-| `is_deleted` | Boolean | 5 | No | `FALSE` | Soft deletion flag | `FALSE` |
+1. **Standardized Audit Column Signature:** Every table contains `created_at`, `created_by`, `updated_at`, `updated_by`, `is_active`, `is_deleted`, `deleted_at`, `deleted_by`.
+2. **Soft-Deletion Enforcement:** Records are never physically purged via `deleteRow()`. Deletions update `is_deleted = TRUE` and set `deleted_at` / `deleted_by`.
+3. **Data Retention Policy:** Active operational work orders remain in `JOB_HEADER` and `JOB_PROCESS` for 12 months.
+4. **Automated Archiving:** Closed jobs older than 365 days are transferred to an `ARCHIVE_BPMS_WORKBOOK` via nightly Apps Script triggers (`CronArchive.gs`).
 
 ---
 
-### 4.2 LOOKUP Table Specification
-
-#### Purpose
-Maintains standardized lookup codes, categories, status enums, and dropdown reference values used throughout the BPMS application.
-
-#### Relationships
-- **Parent To:** Referenced by `JOB_HEADER`, `JOB_PROCESS`, `JOB_QC`, `JOB_STOP` for enum validation.
-- **Child To:** None.
-
-#### Primary Key
-- `lookup_id` (String UUID v4)
-
-#### Foreign Keys
-- None
-
-#### Business Rules
-- The combination of `category` and `code` must be unique.
-- Sorting order is governed by `display_order`.
-
-#### Validation Rules
-- `code` must be uppercase alphanumeric with underscores.
-
-#### Audit Fields
-- `created_at`, `created_by`, `updated_at`, `updated_by`, `is_deleted`
-
-#### Field Data Dictionary Table
-
-| Field Name | Data Type | Length | Nullable | Default Value | Description | Example |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `lookup_id` | String | 36 | No | `UUID_V4()` | Primary Key | `lkp-8823-41a2-9901` |
-| `category` | String | 50 | No | None | Lookup group category | `JOB_STATUS` |
-| `code` | String | 50 | No | None | Standard code value | `IN_PROGRESS` |
-| `label` | String | 100 | No | None | Human-readable label for UI | `In Progress` |
-| `display_order` | Integer | 5 | No | `1` | Numerical sorting sequence | `2` |
-| `color_hex` | String | 7 | Yes | `#3B82F6` | Optional Hex color for UI badges | `#10B981` |
-| `is_active` | Boolean | 5 | No | `TRUE` | Active flag | `TRUE` |
-| `created_at` | Timestamp | 24 | No | `CURRENT_TIMESTAMP` | Record creation UTC timestamp | `2026-07-28T07:40:42.000Z` |
-| `created_by` | String | 36 | No | `SYSTEM` | User ID who created the record | `usr-admin-01` |
-| `updated_at` | Timestamp | 24 | No | `CURRENT_TIMESTAMP` | Record last modification UTC timestamp | `2026-07-28T07:40:42.000Z` |
-| `updated_by` | String | 36 | No | `SYSTEM` | User ID who last updated the record | `usr-admin-01` |
-| `is_deleted` | Boolean | 5 | No | `FALSE` | Soft deletion flag | `FALSE` |
-
----
-
-### 4.3 MASTER Table Specification
-
-#### Purpose
-Stores core workshop master entities including system users, technicians, repair bays, insurance providers, and suppliers.
-
-#### Relationships
-- **Parent To:** Referenced by `JOB_HEADER` (`advisor_id`, `insurance_id`), `JOB_PROCESS` (`technician_id`, `bay_id`), `JOB_QC` (`inspector_id`).
-- **Child To:** None.
-
-#### Primary Key
-- `master_id` (String UUID v4)
-
-#### Foreign Keys
-- None
-
-#### Business Rules
-- `type` differentiates entity classes (`USER`, `TECHNICIAN`, `BAY`, `INSURANCE_COMPANY`, `SUPPLIER`).
-- `email` must be unique when `type` is `USER` or `TECHNICIAN`.
-
-#### Validation Rules
-- `type` must match one of the predefined master type enums.
-
-#### Audit Fields
-- `created_at`, `created_by`, `updated_at`, `updated_by`, `is_deleted`
-
-#### Field Data Dictionary Table
-
-| Field Name | Data Type | Length | Nullable | Default Value | Description | Example |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `master_id` | String | 36 | No | `UUID_V4()` | Primary Key | `mst-1092-8821-3310` |
-| `type` | String | 30 | No | None | Entity classification type | `TECHNICIAN` |
-| `code` | String | 30 | No | None | Unique entity code | `TECH-004` |
-| `name` | String | 100 | No | None | Entity full name or title | `Budi Santoso` |
-| `email` | String | 100 | Yes | None | Contact email address | `budi.s@workshop.com` |
-| `phone` | String | 20 | Yes | None | Contact phone number | `+6281234567890` |
-| `role_code` | String | 30 | Yes | None | Role assigned if type is USER | `BODY_TECHNICIAN` |
-| `specialization`| String | 50 | Yes | None | Technician skill specialization | `PAINT_REFINISHING` |
-| `capacity` | Integer | 3 | Yes | `1` | Capacity limit if type is BAY | `2` |
-| `is_active` | Boolean | 5 | No | `TRUE` | Active entity status | `TRUE` |
-| `created_at` | Timestamp | 24 | No | `CURRENT_TIMESTAMP` | Record creation UTC timestamp | `2026-07-28T07:40:42.000Z` |
-| `created_by` | String | 36 | No | `SYSTEM` | User ID who created the record | `usr-admin-01` |
-| `updated_at` | Timestamp | 24 | No | `CURRENT_TIMESTAMP` | Record last modification UTC timestamp | `2026-07-28T07:40:42.000Z` |
-| `updated_by` | String | 36 | No | `SYSTEM` | User ID who last updated the record | `usr-admin-01` |
-| `is_deleted` | Boolean | 5 | No | `FALSE` | Soft deletion flag | `FALSE` |
-
----
-
-### 4.4 JOB_HEADER Table Specification
-
-#### Purpose
-Functions as the master job order registry, recording vehicle intake, VIN, customer info, repair category, estimated costs, overall SLA status, and current active stage.
-
-#### Relationships
-- **Parent To:** `JOB_PROCESS`, `JOB_PROCESS_HISTORY`, `JOB_QC`, `JOB_PART`, `JOB_STOP`, `DELIVERY`.
-- **Child To:** `MASTER` (`advisor_id`, `insurance_id`).
-
-#### Primary Key
-- `job_id` (String UUID v4)
-
-#### Foreign Keys
-- `advisor_id` -> `MASTER.master_id`
-- `insurance_id` -> `MASTER.master_id`
-
-#### Business Rules
-- `work_order_number` must be unique across all jobs.
-- `vin_number` must be 17 characters long.
-- `job_status` must transition according to valid state machine rules.
-
-#### Validation Rules
-- `estimated_cost` and `approved_cost` must be non-negative numbers.
-
-#### Audit Fields
-- `created_at`, `created_by`, `updated_at`, `updated_by`, `is_deleted`
-
-#### Field Data Dictionary Table
-
-| Field Name | Data Type | Length | Nullable | Default Value | Description | Example |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `job_id` | String | 36 | No | `UUID_V4()` | Primary Key | `job-2026-8819-0012` |
-| `work_order_number`| String | 30 | No | None | Human-readable work order number | `WO-2026-07-0089` |
-| `vin_number` | String | 17 | No | None | Vehicle Identification Number | `MHF21A88200192831` |
-| `license_plate` | String | 15 | No | None | Vehicle license plate number | `B 1234 CDG` |
-| `vehicle_model` | String | 50 | No | None | Vehicle make and model | `Toyota Fortuner 2.8` |
-| `color_code` | String | 30 | No | None | Vehicle paint color code | `070 - White Pearl` |
-| `customer_name` | String | 100 | No | None | Customer full name | `Ahmad Alhadi` |
-| `customer_phone` | String | 20 | No | None | Customer contact phone | `+628119876543` |
-| `insurance_id` | String | 36 | Yes | None | FK referencing MASTER | `mst-ins-002` |
-| `claim_number` | String | 50 | Yes | None | Insurance claim authorization number | `CLM-99201-AXA` |
-| `advisor_id` | String | 36 | No | None | FK referencing MASTER advisor | `mst-adv-004` |
-| `repair_category`| String | 20 | No | `LIGHT` | Repair intensity (LIGHT, MEDIUM, HEAVY) | `MEDIUM` |
-| `job_status` | String | 30 | No | `REGISTERED` | Overall job status | `IN_PROGRESS` |
-| `current_stage` | String | 30 | No | `RECEPTION` | Current operational stage code | `SPRAY_BOOTH` |
-| `estimated_cost` | Decimal | 12,2 | No | `0.00` | Initial repair estimate | `12500000.00` |
-| `approved_cost` | Decimal | 12,2 | No | `0.00` | Insurance approved cost | `12000000.00` |
-| `target_delivery_date`| Timestamp | 24 | No | None | Promised customer delivery date | `2026-08-05T10:00:00.000Z` |
-| `created_at` | Timestamp | 24 | No | `CURRENT_TIMESTAMP` | Record creation UTC timestamp | `2026-07-28T07:40:42.000Z` |
-| `created_by` | String | 36 | No | `SYSTEM` | User ID who created the record | `usr-advisor-01` |
-| `updated_at` | Timestamp | 24 | No | `CURRENT_TIMESTAMP` | Record last modification UTC timestamp | `2026-07-28T07:40:42.000Z` |
-| `updated_by` | String | 36 | No | `SYSTEM` | User ID who last updated the record | `usr-advisor-01` |
-| `is_deleted` | Boolean | 5 | No | `FALSE` | Soft deletion flag | `FALSE` |
-
----
-
-### 4.5 JOB_PROCESS Table Specification
-
-#### Purpose
-Tracks active process stages, current technician assignments, assigned repair bays, start times, target SLA durations, and stage execution statuses.
-
-#### Relationships
-- **Parent To:** `JOB_PROCESS_HISTORY`.
-- **Child To:** `JOB_HEADER` (`job_id`), `MASTER` (`technician_id`, `bay_id`).
-
-#### Primary Key
-- `process_id` (String UUID v4)
-
-#### Foreign Keys
-- `job_id` -> `JOB_HEADER.job_id`
-- `technician_id` -> `MASTER.master_id`
-- `bay_id` -> `MASTER.master_id`
-
-#### Business Rules
-- Only one process per `job_id` can have status `IN_PROGRESS` at any given time.
-- `actual_end_time` must be null while the process is `IN_PROGRESS` or `PENDING`.
-
-#### Validation Rules
-- `stage_code` must match a valid stage code in `LOOKUP`.
-
-#### Audit Fields
-- `created_at`, `created_by`, `updated_at`, `updated_by`, `is_deleted`
-
-#### Field Data Dictionary Table
-
-| Field Name | Data Type | Length | Nullable | Default Value | Description | Example |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `process_id` | String | 36 | No | `UUID_V4()` | Primary Key | `prc-9910-4421-8801` |
-| `job_id` | String | 36 | No | None | FK referencing JOB_HEADER | `job-2026-8819-0012` |
-| `stage_code` | String | 30 | No | None | Operational stage code | `SPRAY_BOOTH` |
-| `technician_id` | String | 36 | Yes | None | FK referencing MASTER technician | `mst-tech-008` |
-| `bay_id` | String | 36 | Yes | None | FK referencing MASTER repair bay | `mst-bay-002` |
-| `status` | String | 20 | No | `PENDING` | Stage status (PENDING, IN_PROGRESS, COMPLETED, PAUSED) | `IN_PROGRESS` |
-| `sla_target_minutes`| Integer | 5 | No | `120` | SLA target duration in minutes | `240` |
-| `start_time` | Timestamp | 24 | Yes | None | Stage actual start timestamp | `2026-07-28T08:15:00.000Z` |
-| `actual_end_time`| Timestamp | 24 | Yes | None | Stage actual completion timestamp | `2026-07-28T11:45:00.000Z` |
-| `duration_minutes`| Integer | 5 | Yes | `0` | Calculated actual duration in minutes | `210` |
-| `created_at` | Timestamp | 24 | No | `CURRENT_TIMESTAMP` | Record creation UTC timestamp | `2026-07-28T07:40:42.000Z` |
-| `created_by` | String | 36 | No | `SYSTEM` | User ID who created the record | `usr-manager-01` |
-| `updated_at` | Timestamp | 24 | No | `CURRENT_TIMESTAMP` | Record last modification UTC timestamp | `2026-07-28T07:40:42.000Z` |
-| `updated_by` | String | 36 | No | `SYSTEM` | User ID who last updated the record | `usr-manager-01` |
-| `is_deleted` | Boolean | 5 | No | `FALSE` | Soft deletion flag | `FALSE` |
-
----
-
-### 4.6 JOB_PROCESS_HISTORY Table Specification
-
-#### Purpose
-Stores an immutable, historical record of every process stage transition, technician re-assignment, duration metric, and stage variance for reporting and analysis.
-
-#### Relationships
-- **Parent To:** None (Audit & reporting log).
-- **Child To:** `JOB_HEADER` (`job_id`), `JOB_PROCESS` (`process_id`).
-
-#### Primary Key
-- `history_id` (String UUID v4)
-
-#### Foreign Keys
-- `job_id` -> `JOB_HEADER.job_id`
-- `process_id` -> `JOB_PROCESS.process_id`
-
-#### Business Rules
-- Append-only records; history rows must never be updated or edited once created.
-
-#### Validation Rules
-- `variance_minutes` = `actual_duration_minutes` - `sla_target_minutes`.
-
-#### Audit Fields
-- `created_at`, `created_by`, `updated_at`, `updated_by`, `is_deleted`
-
-#### Field Data Dictionary Table
-
-| Field Name | Data Type | Length | Nullable | Default Value | Description | Example |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `history_id` | String | 36 | No | `UUID_V4()` | Primary Key | `his-7712-3310-1102` |
-| `job_id` | String | 36 | No | None | FK referencing JOB_HEADER | `job-2026-8819-0012` |
-| `process_id` | String | 36 | No | None | FK referencing JOB_PROCESS | `prc-9910-4421-8801` |
-| `stage_code` | String | 30 | No | None | Stage code executed | `BODY_REPAIR` |
-| `technician_id` | String | 36 | No | None | Technician who performed stage | `mst-tech-004` |
-| `bay_id` | String | 36 | No | None | Bay utilized | `mst-bay-001` |
-| `start_time` | Timestamp | 24 | No | None | Stage execution start timestamp | `2026-07-27T09:00:00.000Z` |
-| `end_time` | Timestamp | 24 | No | None | Stage execution end timestamp | `2026-07-27T13:30:00.000Z` |
-| `sla_target_minutes`| Integer | 5 | No | `0` | Expected SLA duration | `240` |
-| `actual_duration_minutes`| Integer | 5 | No | `0` | Actual elapsed duration | `270` |
-| `variance_minutes`| Integer | 5 | No | `0` | Duration variance vs target | `30` |
-| `transition_reason`| String | 100 | Yes | `STAGE_COMPLETED` | Reason for transition | `NORMAL_STAGE_ADVANCE` |
-| `created_at` | Timestamp | 24 | No | `CURRENT_TIMESTAMP` | Record creation UTC timestamp | `2026-07-28T07:40:42.000Z` |
-| `created_by` | String | 36 | No | `SYSTEM` | User ID who created the record | `usr-tech-04` |
-| `updated_at` | Timestamp | 24 | No | `CURRENT_TIMESTAMP` | Record last modification UTC timestamp | `2026-07-28T07:40:42.000Z` |
-| `updated_by` | String | 36 | No | `SYSTEM` | User ID who last updated the record | `usr-tech-04` |
-| `is_deleted` | Boolean | 5 | No | `FALSE` | Soft deletion flag | `FALSE` |
-
----
-
-### 4.7 JOB_QC Table Specification
-
-#### Purpose
-Records multi-stage Quality Control inspection item results, defect classifications, inspector IDs, photo attachments, and rework authorization triggers.
-
-#### Relationships
-- **Parent To:** None.
-- **Child To:** `JOB_HEADER` (`job_id`), `MASTER` (`inspector_id`).
-
-#### Primary Key
-- `qc_id` (String UUID v4)
-
-#### Foreign Keys
-- `job_id` -> `JOB_HEADER.job_id`
-- `inspector_id` -> `MASTER.master_id`
-
-#### Business Rules
-- If `result` is `FAIL`, `rework_required` must be `TRUE`, and `defect_description` is mandatory.
-- A job cannot advance past a gateway stage until all corresponding QC items have result `PASS`.
-
-#### Validation Rules
-- `result` must be one of `PASS`, `FAIL`, or `NOT_APPLICABLE`.
-
-#### Audit Fields
-- `created_at`, `created_by`, `updated_at`, `updated_by`, `is_deleted`
-
-#### Field Data Dictionary Table
-
-| Field Name | Data Type | Length | Nullable | Default Value | Description | Example |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `qc_id` | String | 36 | No | `UUID_V4()` | Primary Key | `qc-5510-2219-9940` |
-| `job_id` | String | 36 | No | None | FK referencing JOB_HEADER | `job-2026-8819-0012` |
-| `stage_code` | String | 30 | No | None | Stage inspected | `PAINT_FINISHING` |
-| `checklist_item_code`| String | 50 | No | None | Checklist item identifier code | `CHK_PAINT_ORANGE_PEEL` |
-| `inspector_id` | String | 36 | No | None | FK referencing MASTER inspector | `mst-qc-002` |
-| `result` | String | 20 | No | `PASS` | Inspection result (PASS, FAIL, N/A) | `FAIL` |
-| `defect_description`| String | 255 | Yes | None | Details if inspection failed | `Minor orange peel on rear left panel` |
-| `defect_photo_url` | String | 255 | Yes | None | Cloud URL of defect image | `https://storage.workspace/qc/img_9921.jpg` |
-| `rework_required` | Boolean | 5 | No | `FALSE` | Flag indicating rework loop needed | `TRUE` |
-| `rework_stage_target`| String | 30 | Yes | None | Stage to route job back to | `SURFACE_PREPARATION` |
-| `created_at` | Timestamp | 24 | No | `CURRENT_TIMESTAMP` | Record creation UTC timestamp | `2026-07-28T07:40:42.000Z` |
-| `created_by` | String | 36 | No | `SYSTEM` | User ID who created the record | `usr-qc-02` |
-| `updated_at` | Timestamp | 24 | No | `CURRENT_TIMESTAMP` | Record last modification UTC timestamp | `2026-07-28T07:40:42.000Z` |
-| `updated_by` | String | 36 | No | `SYSTEM` | User ID who last updated the record | `usr-qc-02` |
-| `is_deleted` | Boolean | 5 | No | `FALSE` | Soft deletion flag | `FALSE` |
-
----
-
-### 4.8 JOB_PART Table Specification
-
-#### Purpose
-Manages replacement spare parts requisitions, paint material consumption formulas, unit costs, fulfillment statuses, and supplier delivery tracking.
-
-#### Relationships
-- **Parent To:** None.
-- **Child To:** `JOB_HEADER` (`job_id`), `MASTER` (`supplier_id`).
-
-#### Primary Key
-- `part_item_id` (String UUID v4)
-
-#### Foreign Keys
-- `job_id` -> `JOB_HEADER.job_id`
-- `supplier_id` -> `MASTER.master_id`
-
-#### Business Rules
-- `total_cost` = `quantity` * `unit_cost`.
-- Status must transition: `REQUESTED` -> `ORDERED` -> `RECEIVED` -> `INSTALLED`.
-
-#### Validation Rules
-- `quantity` must be greater than zero.
-
-#### Audit Fields
-- `created_at`, `created_by`, `updated_at`, `updated_by`, `is_deleted`
-
-#### Field Data Dictionary Table
-
-| Field Name | Data Type | Length | Nullable | Default Value | Description | Example |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `part_item_id` | String | 36 | No | `UUID_V4()` | Primary Key | `prt-4412-1102-8821` |
-| `job_id` | String | 36 | No | None | FK referencing JOB_HEADER | `job-2026-8819-0012` |
-| `part_number` | String | 50 | No | None | OEM part number | `52119-0K980` |
-| `part_name` | String | 100 | No | None | Part description | `Front Bumper Cover` |
-| `quantity` | Integer | 4 | No | `1` | Requisition quantity | `1` |
-| `unit_cost` | Decimal | 10,2 | No | `0.00` | Unit price | `1850000.00` |
-| `total_cost` | Decimal | 12,2 | No | `0.00` | Extended cost | `1850000.00` |
-| `status` | String | 20 | No | `REQUESTED` | Fulfillment status | `RECEIVED` |
-| `supplier_id` | String | 36 | Yes | None | FK referencing MASTER supplier | `mst-sup-001` |
-| `eta_delivery_date`| Timestamp | 24 | Yes | None | Estimated part arrival date | `2026-07-30T14:00:00.000Z` |
-| `actual_arrival_date`| Timestamp| 24 | Yes | None | Actual part receipt timestamp | `2026-07-30T11:20:00.000Z` |
-| `created_at` | Timestamp | 24 | No | `CURRENT_TIMESTAMP` | Record creation UTC timestamp | `2026-07-28T07:40:42.000Z` |
-| `created_by` | String | 36 | No | `SYSTEM` | User ID who created the record | `usr-parts-01` |
-| `updated_at` | Timestamp | 24 | No | `CURRENT_TIMESTAMP` | Record last modification UTC timestamp | `2026-07-28T07:40:42.000Z` |
-| `updated_by` | String | 36 | No | `SYSTEM` | User ID who last updated the record | `usr-parts-01` |
-| `is_deleted` | Boolean | 5 | No | `FALSE` | Soft deletion flag | `FALSE` |
-
----
-
-### 4.9 JOB_STOP Table Specification
-
-#### Purpose
-Captures work stoppage incidents, reason codes (e.g., waiting for parts, insurance approval hold, customer authorization hold), stall start/end times, and duration impact.
-
-#### Relationships
-- **Parent To:** None.
-- **Child To:** `JOB_HEADER` (`job_id`), `LOOKUP` (`stop_reason_code`).
-
-#### Primary Key
-- `stop_id` (String UUID v4)
-
-#### Foreign Keys
-- `job_id` -> `JOB_HEADER.job_id`
-
-#### Business Rules
-- While an active `JOB_STOP` record has a null `end_time`, the associated job's SLA clock is paused.
-- Upon resolution (`end_time` logged), `stopped_hours` is automatically computed.
-
-#### Validation Rules
-- `stop_reason_code` must match a valid code in `LOOKUP`.
-
-#### Audit Fields
-- `created_at`, `created_by`, `updated_at`, `updated_by`, `is_deleted`
-
-#### Field Data Dictionary Table
-
-| Field Name | Data Type | Length | Nullable | Default Value | Description | Example |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `stop_id` | String | 36 | No | `UUID_V4()` | Primary Key | `stp-3301-8821-4410` |
-| `job_id` | String | 36 | No | None | FK referencing JOB_HEADER | `job-2026-8819-0012` |
-| `stage_code` | String | 30 | No | None | Stage where stoppage occurred | `REASSEMBLY` |
-| `stop_reason_code` | String | 30 | No | None | Stoppage reason code | `WAITING_FOR_PARTS` |
-| `start_time` | Timestamp | 24 | No | `CURRENT_TIMESTAMP` | Stoppage start timestamp | `2026-07-28T10:00:00.000Z` |
-| `end_time` | Timestamp | 24 | Yes | None | Stoppage resolution timestamp | `2026-07-29T14:30:00.000Z` |
-| `stopped_hours` | Decimal | 6,2 | Yes | `0.00` | Total hours halted | `28.50` |
-| `notes` | String | 255 | Yes | None | Stoppage notes / details | `Waiting for right headlight bracket` |
-| `resolved_by` | String | 36 | Yes | None | User ID who resolved stoppage | `usr-parts-01` |
-| `created_at` | Timestamp | 24 | No | `CURRENT_TIMESTAMP` | Record creation UTC timestamp | `2026-07-28T07:40:42.000Z` |
-| `created_by` | String | 36 | No | `SYSTEM` | User ID who created the record | `usr-advisor-01` |
-| `updated_at` | Timestamp | 24 | No | `CURRENT_TIMESTAMP` | Record last modification UTC timestamp | `2026-07-28T07:40:42.000Z` |
-| `updated_by` | String | 36 | No | `SYSTEM` | User ID who last updated the record | `usr-advisor-01` |
-| `is_deleted` | Boolean | 5 | No | `FALSE` | Soft deletion flag | `FALSE` |
-
----
-
-### 4.10 DELIVERY Table Specification
-
-#### Purpose
-Stores final vehicle delivery handovers, customer sign-off details, gate pass numbers, billing status handoffs, and final satisfaction survey ratings.
-
-#### Relationships
-- **Parent To:** None.
-- **Child To:** `JOB_HEADER` (`job_id`).
-
-#### Primary Key
-- `delivery_id` (String UUID v4)
-
-#### Foreign Keys
-- `job_id` -> `JOB_HEADER.job_id`
-
-#### Business Rules
-- A delivery record can only be created when `job_status` in `JOB_HEADER` is `READY_FOR_DELIVERY`.
-- Upon creating a delivery record, `job_status` transitions to `CLOSED`.
-
-#### Validation Rules
-- `satisfaction_score` must be an integer between 1 and 5.
-
-#### Audit Fields
-- `created_at`, `created_by`, `updated_at`, `updated_by`, `is_deleted`
-
-#### Field Data Dictionary Table
-
-| Field Name | Data Type | Length | Nullable | Default Value | Description | Example |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `delivery_id` | String | 36 | No | `UUID_V4()` | Primary Key | `del-9910-3320-1188` |
-| `job_id` | String | 36 | No | None | FK referencing JOB_HEADER | `job-2026-8819-0012` |
-| `gate_pass_number` | String | 30 | No | None | Generated security gate pass number | `GP-2026-07-0044` |
-| `delivered_to_name`| String | 100 | No | None | Name of person taking delivery | `Ahmad Alhadi` |
-| `delivery_time` | Timestamp | 24 | No | `CURRENT_TIMESTAMP` | Actual delivery timestamp | `2026-08-01T15:30:00.000Z` |
-| `invoice_number` | String | 50 | No | None | Final accounting invoice number | `INV-2026-8819` |
-| `final_amount_paid`| Decimal | 12,2 | No | `0.00` | Total collected revenue | `12000000.00` |
-| `satisfaction_score`| Integer | 1 | Yes | None | Customer survey rating (1 to 5) | `5` |
-| `customer_signature_url`| String| 255 | Yes | None | Cloud URL of digital sign-off | `https://storage.workspace/sig/sig_8819.png` |
-| `created_at` | Timestamp | 24 | No | `CURRENT_TIMESTAMP` | Record creation UTC timestamp | `2026-07-28T07:40:42.000Z` |
-| `created_by` | String | 36 | No | `SYSTEM` | User ID who created the record | `usr-advisor-01` |
-| `updated_at` | Timestamp | 24 | No | `CURRENT_TIMESTAMP` | Record last modification UTC timestamp | `2026-07-28T07:40:42.000Z` |
-| `updated_by` | String | 36 | No | `SYSTEM` | User ID who last updated the record | `usr-advisor-01` |
-| `is_deleted` | Boolean | 5 | No | `FALSE` | Soft deletion flag | `FALSE` |
-
----
-
-### 4.11 TIMELINE_SOURCE Table Specification
-
-#### Purpose
-Serves as a pre-flattened, time-series source sheet for rendering Gantt charts, Digital JPCB historical timelines, and workshop floor velocity visualizations.
-
-#### Relationships
-- **Parent To:** None (Analytics read-optimized table).
-- **Child To:** `JOB_HEADER` (`job_id`).
-
-#### Primary Key
-- `timeline_id` (String UUID v4)
-
-#### Foreign Keys
-- `job_id` -> `JOB_HEADER.job_id`
-
-#### Business Rules
-- Population is automatically triggered upon stage completion via background Apps Script routines.
-
-#### Validation Rules
-- `time_start` must precede `time_end`.
-
-#### Audit Fields
-- `created_at`, `created_by`, `updated_at`, `updated_by`, `is_deleted`
-
-#### Field Data Dictionary Table
-
-| Field Name | Data Type | Length | Nullable | Default Value | Description | Example |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `timeline_id` | String | 36 | No | `UUID_V4()` | Primary Key | `tml-1102-4410-8823` |
-| `job_id` | String | 36 | No | None | FK referencing JOB_HEADER | `job-2026-8819-0012` |
-| `work_order_number`| String | 30 | No | None | Work order reference | `WO-2026-07-0089` |
-| `stage_code` | String | 30 | No | None | Stage name | `SURFACE_PREPARATION` |
-| `time_start` | Timestamp | 24 | No | None | Stage entry timestamp | `2026-07-27T10:00:00.000Z` |
-| `time_end` | Timestamp | 24 | No | None | Stage exit timestamp | `2026-07-27T14:00:00.000Z` |
-| `duration_hours` | Decimal | 6,2 | No | `0.00` | Duration in hours | `4.00` |
-| `is_delay_flag` | Boolean | 5 | No | `FALSE` | Flagged if stage exceeded SLA | `TRUE` |
-| `created_at` | Timestamp | 24 | No | `CURRENT_TIMESTAMP` | Record creation UTC timestamp | `2026-07-28T07:40:42.000Z` |
-| `created_by` | String | 36 | No | `SYSTEM` | User ID who created the record | `SYSTEM` |
-| `updated_at` | Timestamp | 24 | No | `CURRENT_TIMESTAMP` | Record last modification UTC timestamp | `2026-07-28T07:40:42.000Z` |
-| `updated_by` | String | 36 | No | `SYSTEM` | User ID who last updated the record | `SYSTEM` |
-| `is_deleted` | Boolean | 5 | No | `FALSE` | Soft deletion flag | `FALSE` |
-
----
-
-### 4.12 KPI_SOURCE Table Specification
-
-#### Purpose
-Stores daily and weekly pre-aggregated key performance metrics for fast rendering on Executive Dashboards without expensive full-table scans.
-
-#### Relationships
-- **Parent To:** None (Dashboard read-optimized source table).
-- **Child To:** None.
-
-#### Primary Key
-- `kpi_id` (String UUID v4)
-
-#### Foreign Keys
-- None
-
-#### Business Rules
-- Aggregated nightly via scheduled Apps Script triggers (`CronScript.gs`).
-
-#### Validation Rules
-- `first_time_pass_rate` must be a percentage between 0.00 and 100.00.
-
-#### Audit Fields
-- `created_at`, `created_by`, `updated_at`, `updated_by`, `is_deleted`
-
-#### Field Data Dictionary Table
-
-| Field Name | Data Type | Length | Nullable | Default Value | Description | Example |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `kpi_id` | String | 36 | No | `UUID_V4()` | Primary Key | `kpi-8810-3320-1102` |
-| `metric_date` | Date | 10 | No | None | Aggregation target date (YYYY-MM-DD) | `2026-07-27` |
-| `total_jobs_in_progress`| Integer | 5 | No | `0` | Active job count | `42` |
-| `jobs_completed_count` | Integer | 5 | No | `0` | Jobs closed on date | `8` |
-| `avg_lead_time_days` | Decimal | 5,2 | No | `0.00` | Average cycle time in days | `7.40` |
-| `booth_utilization_pct` | Decimal | 5,2 | No | `0.00` | Spray booth capacity used % | `84.50` |
-| `first_time_pass_rate` | Decimal | 5,2 | No | `0.00` | Final QC pass rate % | `92.00` |
-| `total_revenue_generated`| Decimal | 12,2| No | `0.00` | Total closed revenue | `96000000.00` |
-| `created_at` | Timestamp | 24 | No | `CURRENT_TIMESTAMP` | Record creation UTC timestamp | `2026-07-28T07:40:42.000Z` |
-| `created_by` | String | 36 | No | `SYSTEM` | User ID who created the record | `SYSTEM` |
-| `updated_at` | Timestamp | 24 | No | `CURRENT_TIMESTAMP` | Record last modification UTC timestamp | `2026-07-28T07:40:42.000Z` |
-| `updated_by` | String | 36 | No | `SYSTEM` | User ID who last updated the record | `SYSTEM` |
-| `is_deleted` | Boolean | 5 | No | `FALSE` | Soft deletion flag | `FALSE` |
-
----
-
-### 4.13 LOG_ACTIVITY Table Specification
-
-#### Purpose
-Stores an immutable, append-only log of all system transactions, user authentication events, state mutations, and administrative overrides for security auditing.
-
-#### Relationships
-- **Parent To:** None.
-- **Child To:** `MASTER` (`actor_id`).
-
-#### Primary Key
-- `log_id` (String UUID v4)
-
-#### Foreign Keys
-- `actor_id` -> `MASTER.master_id`
-
-#### Business Rules
-- Append-only table; rows can never be edited or deleted by any user or API action.
-
-#### Validation Rules
-- `action_code` must match a recognized system activity code.
-
-#### Audit Fields
-- `created_at` (Logged timestamp).
-
-#### Field Data Dictionary Table
-
-| Field Name | Data Type | Length | Nullable | Default Value | Description | Example |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `log_id` | String | 36 | No | `UUID_V4()` | Primary Key | `log-9920-1102-4410` |
-| `timestamp` | Timestamp | 24 | No | `CURRENT_TIMESTAMP` | Log execution timestamp | `2026-07-28T07:40:42.000Z` |
-| `actor_id` | String | 36 | No | None | User who performed action | `usr-advisor-01` |
-| `actor_role` | String | 30 | No | None | User role during action | `SERVICE_ADVISOR` |
-| `action_code` | String | 50 | No | None | System action code executed | `UPDATE_JOB_STAGE` |
-| `target_entity` | String | 30 | No | None | Target database table | `JOB_HEADER` |
-| `target_id` | String | 36 | No | None | Target record primary key | `job-2026-8819-0012` |
-| `previous_state_json`| String | 1000| Yes | None | Snapshot before modification | `{"stage":"PREPARATION"}` |
-| `new_state_json` | String | 1000| Yes | None | Snapshot after modification | `{"stage":"SPRAY_BOOTH"}` |
-| `ip_address` | String | 45 | Yes | None | Client IP address | `180.252.12.94` |
-| `created_at` | Timestamp | 24 | No | `CURRENT_TIMESTAMP` | Record creation UTC timestamp | `2026-07-28T07:40:42.000Z` |
-
----
-
-## 5. System Metadata & Range Indexing Strategy
-
-To achieve high-performance query speeds over Google Sheets without scanning thousands of unneeded rows, BPMS uses a **Named Range Indexing Strategy**:
-
-1. **Range Cache Mapping:** The Google Apps Script layer maintains in-memory row index offsets in `CacheService`.
-2. **Metadata Header Registration:** Row 1 of every sheet contains exact column keys matching the data dictionaries above.
-3. **Primary Key Hash Lookup:** When a single job is requested, `SheetService.gs` queries the primary key index map rather than iterating row-by-row.
-
----
-
-## 6. Audit & Data Lifecycle Management
-
-1. **Retention Period:** Active operational jobs (`JOB_HEADER`, `JOB_PROCESS`) remain in the main sheet for 12 months.
-2. **Archival Trigger:** Closed jobs older than 365 days are automatically transferred to an `ARCHIVE_MASTER_DB` workbook via an automated nightly Google Apps Script trigger.
-3. **Backup Frequency:** Google Sheets Version History is complemented by automated nightly workbook snapshots backed up to Google Drive.
-
----
-
-## 7. Revision History
+## 11. Revision History
 
 | Version | Date | Description | Author |
 | :--- | :--- | :--- | :--- |
-| 1.0.0 | 2026-07-28 | Complete 13-table database specification release | Lead Solution Architect |
+| 1.0.0 | 2026-07-28 | Initial approved Database Specification release | Lead Solution Architect |
+| 1.1.0 | 2026-07-29 | Standardized primary key to `call_id` (Integer), updated master/job tables to match `BPMS_V1.1_DATABASE.xlsx`, documented `JOB_PROCESS` as Single Source of Truth, deprecated legacy source sheets, added GAS optimizations and complete field dictionaries. | Lead Solution Architect & Database Architect |

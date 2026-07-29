@@ -1,58 +1,25 @@
 /**
- * BPMS Google Apps Script Main Web App Entry Point
- * Handles doGet and doPost REST routes
+ * Body & Paint Management System (BPMS) - Google Apps Script Entry Point
+ * 
+ * Global Web App request entrypoints doGet and doPost delegating to central Router.
+ * 
+ * @module Code
  */
 
+/**
+ * Handles HTTP GET requests from Web App deployment.
+ * @param {Object} e - Apps Script GET Event object.
+ * @returns {GoogleAppsScript.Content.TextOutput} JSON Output.
+ */
 function doGet(e) {
-  return ErrorHandler.wrapRoute(function() {
-    AuthMiddleware.validateRequest(e);
-    
-    var params = e ? e.parameter : {};
-    var action = params.action || 'health';
-
-    switch (action) {
-      case 'health':
-        return ResponseService.success({
-          status: 'UP',
-          appName: Config.APP_NAME,
-          version: Config.VERSION,
-          spreadsheetId: Config.getSpreadsheetId() ? 'CONNECTED' : 'NOT_CONFIGURED',
-          timestamp: Utils.getIsoTimestamp()
-        });
-        
-      case 'query':
-        var sheetName = params.sheet;
-        if (!sheetName) throw new Error("Missing 'sheet' parameter");
-        var data = SheetService.readAll(sheetName);
-        return ResponseService.success(data);
-        
-      default:
-        return ResponseService.error('INVALID_ACTION', 'Action ' + action + ' is not supported for GET');
-    }
-  });
+  return Router.dispatch(e, 'GET');
 }
 
+/**
+ * Handles HTTP POST requests from Web App deployment.
+ * @param {Object} e - Apps Script POST Event object.
+ * @returns {GoogleAppsScript.Content.TextOutput} JSON Output.
+ */
 function doPost(e) {
-  return ErrorHandler.wrapRoute(function() {
-    AuthMiddleware.validateRequest(e);
-    
-    var payload = {};
-    if (e && e.postData && e.postData.contents) {
-      try {
-        payload = JSON.parse(e.postData.contents);
-      } catch (err) {
-        throw new Error('Invalid JSON payload');
-      }
-    }
-    
-    var action = payload.action || (e ? e.parameter.action : '');
-    
-    switch (action) {
-      case 'ping':
-        return ResponseService.success({ pong: true, time: Utils.getIsoTimestamp() });
-        
-      default:
-        return ResponseService.error('INVALID_POST_ACTION', 'Action ' + action + ' is not supported');
-    }
-  });
+  return Router.dispatch(e, 'POST');
 }

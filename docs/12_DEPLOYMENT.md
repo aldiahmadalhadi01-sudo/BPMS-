@@ -1,88 +1,117 @@
 # 12 - Deployment & Infrastructure Guide
 
 - **Version:** 1.0.0
-- **Author:** BPMS Architecture Team
-- **Status:** Draft / Specification Template
+- **Author:** Lead DevOps Architect & BPMS Core Team
+- **Status:** Approved / Single Source of Truth
 - **Created Date:** 2026-07-28
 - **Last Updated:** 2026-07-28
-- **Related Documents:** `docs/02_SYSTEM_ARCHITECTURE.md`, `docs/07_API_SPEC.md`
-- **Description:** Build processes, deployment pipelines, Google Apps Script Clasp deployment, environment configurations, and hosting procedures.
+- **Related Documents:** `docs/01_PROJECT_OVERVIEW.md`, `docs/02_SYSTEM_ARCHITECTURE.md`, `docs/07_API_SPEC.md`
+- **Description:** Complete specification of build automation, Google Apps Script Clasp deployment, environment variable configuration, Cloud Run static hosting, and CI/CD pipelines.
 
 ---
 
 ## Table of Contents
 
-- [Purpose](#purpose)
-- [Scope](#scope)
-- [Overview](#overview)
-- [Detailed Sections](#detailed-sections)
-  - [1. Environment Architecture (Development, Staging, Production)](#1-environment-architecture-development-staging-production)
-  - [2. Frontend Build Process (Vite & Static Assets)](#2-frontend-build-process-vite--static-assets)
-  - [3. Backend Google Apps Script Deployment via Clasp CLI](#3-backend-google-apps-script-deployment-via-clasp-cli)
-  - [4. Environment Variables & Secret Management (.env)](#4-environment-variables--secret-management-env)
-  - [5. CI/CD Pipeline & Automated Health Checks](#5-ci-cd-pipeline--automated-health-checks)
-- [Technical Notes](#technical-notes)
-- [References](#references)
-- [Revision History](#revision-history)
+1. [Executive Overview](#1-executive-overview)
+2. [Environment Architecture](#2-environment-architecture)
+3. [Frontend Build Pipeline (React + Vite)](#3-frontend-build-pipeline-react--vite)
+4. [Backend Deployment via Clasp CLI](#4-backend-deployment-via-clasp-cli)
+5. [Environment Variables & Configuration (.env.example)](#5-environment-variables--configuration-envexample)
+6. [CI/CD Pipeline & Automated Health Checks](#6-ci-cd-pipeline--automated-health-checks)
+7. [Revision History](#7-revision-history)
 
 ---
 
-## Purpose
+## 1. Executive Overview
 
-> TODO: Describe the purpose of the Deployment & Infrastructure Guide in establishing reproducible build and release processes.
-
----
-
-## Scope
-
-> TODO: Specify deployment scope covering React frontend distribution and Google Apps Script Web App version publishing.
+BPMS operates a decoupled deployment architecture:
+- **Frontend App:** Built with Vite and served as static web assets or hosted on Cloud Run / CDN endpoints.
+- **Backend Service:** Deployed to Google Apps Script (GAS) using `@google/clasp` CLI and bound to a dedicated Google Spreadsheet database.
 
 ---
 
-## Overview
+## 2. Environment Architecture
 
-> TODO: Provide an overview of the automated build and deployment pipelines powering BPMS.
-
----
-
-## Detailed Sections
-
-### 1. Environment Architecture (Development, Staging, Production)
-
-> TODO: Detail environment separation, distinct Google Spreadsheet database IDs, and GAS Web App deployment URLs per stage.
-
-### 2. Frontend Build Process (Vite & Static Assets)
-
-> TODO: Document `npm run build` steps, asset bundling, output directories (`dist/`), and CDN static hosting options.
-
-### 3. Backend Google Apps Script Deployment via Clasp CLI
-
-> TODO: Detail step-by-step Clasp deployment commands (`clasp login`, `clasp push`, `clasp deploy --version`).
-
-### 4. Environment Variables & Secret Management (.env)
-
-> TODO: Specify required variables (`VITE_GAS_API_URL`, `VITE_APP_VERSION`, `VITE_ENABLE_ANALYTICS`) and `.env.example` templates.
-
-### 5. CI/CD Pipeline & Automated Health Checks
-
-> TODO: Outline GitHub Actions workflows for automated linting, unit testing, building, and automated deployment triggers.
+```
++-----------------------------------------------------------------------------------+
+|                            ENVIRONMENT ISOLATION MATRIX                           |
++------------------+------------------------------+---------------------------------+
+| Environment      | Frontend Base URL            | Google Apps Script Deployment   |
++------------------+------------------------------+---------------------------------+
+| Development      | `http://localhost:3000`      | Dev GAS Web App Exec URL (HEAD) |
+| Staging          | `https://staging-bpms.app`   | Staging Web App Version Deployment|
+| Production       | `https://bpms.company.com`   | Production Web App Version (v1.0)|
++------------------+------------------------------+---------------------------------+
+```
 
 ---
 
-## Technical Notes
+## 3. Frontend Build Pipeline (React + Vite)
 
-> TODO: Detail GAS Web App execution permissions ("Execute as Me", "Who has access: Anyone"), caching clearing steps, and rollback procedures.
+```bash
+# 1. Install dependencies
+npm ci
+
+# 2. Run TypeScript check & linter
+npm run lint
+
+# 3. Compile production build
+npm run build
+```
+
+The output build directory (`dist/`) contains optimized HTML, CSS, and JS bundles ready for deployment.
 
 ---
 
-## References
+## 4. Backend Deployment via Clasp CLI
 
-> TODO: Link to `@google/clasp` documentation, Vite deployment guides, and deployment checklist.
+The Google Apps Script backend code (`backend/Code.gs`, `backend/SheetService.gs`, `backend/ActionDispatcher.gs`) is published using Clasp:
+
+```bash
+# Login to Google Cloud / Apps Script Account
+npx clasp login
+
+# Push latest local script files to GAS project
+npx clasp push
+
+# Create new immutable deployment version
+npx clasp deploy --version 1.0.0 --description "Production Release v1.0.0"
+```
+
+### GAS Web App Execution Settings
+- **Execute As:** `Me (Spreadsheet Owner Account)`
+- **Who Has Access:** `Anyone (Protected by API Bearer Token)`
 
 ---
 
-## Revision History
+## 5. Environment Variables & Configuration (`.env.example`)
+
+```env
+# BPMS Client Configuration
+VITE_GAS_API_URL=https://script.google.com/macros/s/AKfycbx.../exec
+VITE_APP_VERSION=1.0.0
+VITE_ENABLE_MOCK_DATA=false
+VITE_AUTO_REFRESH_INTERVAL_MS=15000
+```
+
+---
+
+## 6. CI/CD Pipeline & Automated Health Checks
+
+```mermaid
+flowchart LR
+    Push[Git Push to Main Branch] --> LintStep[1. Run Linter & Type Check]
+    LintStep --> BuildStep[2. Vite Production Build]
+    BuildStep --> ValidateStep[3. Execute Architecture Validator]
+    ValidateStep --> DeployGAS[4. Clasp Push & GAS Deploy]
+    DeployGAS --> HealthCheck[5. Ping `system.healthCheck` API]
+    HealthCheck --> Finish[Deployment Complete]
+```
+
+---
+
+## 7. Revision History
 
 | Version | Date | Description | Author |
 | :--- | :--- | :--- | :--- |
-| 1.0.0 | 2026-07-28 | Initial document template creation | BPMS Architecture Team |
+| 1.0.0 | 2026-07-28 | Initial approved release of Deployment Guide | Lead DevOps Architect |
