@@ -3,7 +3,8 @@
  * 
  * Provides high-performance, cached data access across BPMS database sheets
  * (JOB_HEADER, JOB_PROCESS, JOB_STOP, JOB_QC, DELIVERY, MASTER_VENDOR, MASTER_STALL)
- * for real-time dashboards and analytics. Uses CacheService to minimize Spreadsheet I/O reads.
+ * for real-time dashboards and analytics. Uses CacheRepository to minimize Spreadsheet I/O reads.
+ * Extends BaseRepository with domain-specific Dashboard operations.
  * 
  * @module DashboardRepository
  */
@@ -11,55 +12,45 @@
 const DashboardRepository = (function () {
   'use strict';
 
-  const CACHE_PREFIX = 'bpms_dash_repo_';
-  const CACHE_TTL_SECONDS = 180; // 3 minutes cache for real-time dashboards
+  const sheets = typeof Config !== 'undefined' && Config.SHEETS ? Config.SHEETS : {
+    JOB_HEADER: 'JOB_HEADER',
+    JOB_PROCESS: 'JOB_PROCESS',
+    JOB_STOP: 'JOB_STOP',
+    JOB_QC: 'JOB_QC',
+    DELIVERY: 'DELIVERY',
+    MASTER_VENDOR: 'MASTER_VENDOR',
+    MASTER_STALL: 'MASTER_STALL'
+  };
 
-  const headerRepo = BaseRepository.create(Config.SHEETS.JOB_HEADER, 'jobId');
-  const processRepo = BaseRepository.create(Config.SHEETS.JOB_PROCESS, 'jobProcessId');
-  const stopRepo = BaseRepository.create(Config.SHEETS.JOB_STOP, 'stopId');
-  const qcRepo = BaseRepository.create(Config.SHEETS.JOB_QC, 'qcId');
-  const deliveryRepo = BaseRepository.create(Config.SHEETS.DELIVERY, 'deliveryId');
-  const vendorRepo = BaseRepository.create(Config.SHEETS.MASTER_VENDOR, 'vendorId');
-  const stallRepo = BaseRepository.create(Config.SHEETS.MASTER_STALL, 'stallId');
+  const ttlAnalytics = typeof RepositoryConstants !== 'undefined'
+    ? RepositoryConstants.CACHE_TTL.ANALYTICS
+    : 180;
+
+  const headerRepo = BaseRepository.create(sheets.JOB_HEADER, 'jobId', { cacheTtlSeconds: ttlAnalytics });
+  const processRepo = BaseRepository.create(sheets.JOB_PROCESS, 'jobProcessId', { cacheTtlSeconds: ttlAnalytics });
+  const stopRepo = BaseRepository.create(sheets.JOB_STOP, 'stopId', { cacheTtlSeconds: ttlAnalytics });
+  const qcRepo = BaseRepository.create(sheets.JOB_QC, 'qcId', { cacheTtlSeconds: ttlAnalytics });
+  const deliveryRepo = BaseRepository.create(sheets.DELIVERY, 'deliveryId', { cacheTtlSeconds: ttlAnalytics });
+  const vendorRepo = BaseRepository.create(sheets.MASTER_VENDOR, 'vendorId', { cacheTtlSeconds: ttlAnalytics });
+  const stallRepo = BaseRepository.create(sheets.MASTER_STALL, 'stallId', { cacheTtlSeconds: ttlAnalytics });
 
   /**
-   * Retrieves value from CacheService or executes provider function on miss.
+   * Retrieves value from CacheRepository or executes provider function on miss.
    * @private
-   * @param {string} key - Cache subkey
-   * @param {Function} fetcher - Data provider function
-   * @param {boolean} [forceRefresh=false]
-   * @returns {Object|Array}
    */
   function getCachedOrFetch(key, fetcher, forceRefresh) {
-    const cacheKey = CACHE_PREFIX + key;
-    const cache = CacheService.getScriptCache();
-
+    const cacheKey = `bpms_dash_repo_${key}`;
     if (!forceRefresh) {
-      try {
-        const cachedStr = cache.get(cacheKey);
-        if (cachedStr) {
-          const parsed = Utils.safeJsonParse(cachedStr, null);
-          if (parsed !== null) {
-            return parsed;
-          }
-        }
-      } catch (err) {
-        Logger.warn(`[DashboardRepository] Cache read exception for key '${key}': ${err.message}`);
-      }
+      const cached = typeof CacheRepository !== 'undefined' && CacheRepository.get ? CacheRepository.get(cacheKey) : null;
+      if (cached !== null && cached !== undefined) return cached;
     }
 
     const freshData = fetcher();
-    try {
-      if (freshData !== undefined && freshData !== null) {
-        const jsonStr = JSON.stringify(freshData);
-        if (jsonStr.length < 100000) { // CacheService limit per item
-          cache.put(cacheKey, jsonStr, CACHE_TTL_SECONDS);
-        }
+    if (freshData !== undefined && freshData !== null) {
+      if (typeof CacheRepository !== 'undefined' && CacheRepository.put) {
+        CacheRepository.put(cacheKey, freshData, ttlAnalytics);
       }
-    } catch (err) {
-      Logger.warn(`[DashboardRepository] Cache write exception for key '${key}': ${err.message}`);
     }
-
     return freshData;
   }
 
@@ -67,23 +58,13 @@ const DashboardRepository = (function () {
    * Clears all dashboard repository cache keys.
    */
   function clearCache() {
-    try {
-      const cache = CacheService.getScriptCache();
-      const keys = [
-        'all_jobs',
-        'all_processes',
-        'all_stops',
-        'all_qc_logs',
-        'all_deliveries',
-        'all_vendors',
-        'all_stalls',
-        'full_dataset'
-      ].map(k => CACHE_PREFIX + k);
+    const keys = [
+      'all_jobs', 'all_processes', 'all_stops', 'all_qc_logs',
+      'all_deliveries', 'all_vendors', 'all_stalls', 'full_dataset'
+    ].map(k => `bpms_dash_repo_${k}`);
 
-      cache.removeAll(keys);
-      Logger.info('[DashboardRepository] Dashboard repository cache cleared successfully');
-    } catch (err) {
-      Logger.error(`[DashboardRepository] Error clearing cache: ${err.message}`);
+    if (typeof CacheRepository !== 'undefined' && CacheRepository.removeAll) {
+      CacheRepository.removeAll(keys);
     }
   }
 
@@ -181,7 +162,7 @@ const DashboardRepository = (function () {
         deliveries: deliveryRepo.readAll(forceRefresh),
         vendors: vendorRepo.readAll(forceRefresh),
         stalls: stallRepo.readAll(forceRefresh),
-        fetchedAt: Utils.formatIsoDate()
+        fetchedAt: typeof Utils !== 'undefined' && Utils.formatIsoDate ? Utils.formatIsoDate() : new Date().toISOString()
       };
     }, forceRefresh);
   }
@@ -198,3 +179,7 @@ const DashboardRepository = (function () {
     getDashboardDataset: getDashboardDataset
   };
 })();
+
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = DashboardRepository;
+}

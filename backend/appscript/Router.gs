@@ -1,103 +1,16 @@
 /**
  * Body & Paint Management System (BPMS) - Central Request Router
  * 
- * Serves as the primary entry point and request dispatcher for Google Apps Script
- * Web App execution (doGet and doPost). Normalizes request payloads, assigns unique request IDs,
- * executes middleware pipelines, checks RouteRegistry, and delegates execution to Controllers
- * with ErrorHandler top-level boundaries.
+ * Lightweight request dispatcher for Google Apps Script Web App execution (doGet and doPost).
+ * Normalizes incoming request URLs and event payloads, assigns unique request tracking IDs,
+ * delegates path resolution to RouteRegistry, invokes MiddlewarePipeline, and returns
+ * standardized JSON responses with top-level ErrorHandler exception boundaries.
  * 
  * @module Router
  */
 
 const Router = (function () {
   'use strict';
-
-  /**
-   * Internal legacy route lookup tables grouped by HTTP method for backward compatibility.
-   * @private
-   */
-  const legacyRoutes = {
-    GET: {},
-    POST: {},
-    PUT: {},
-    DELETE: {}
-  };
-
-  /**
-   * Global middleware chain executed on every request before route handling.
-   * @private
-   */
-  const globalMiddlewares = [];
-
-  /**
-   * Registers a global middleware function into the execution pipeline.
-   * 
-   * @param {Function} middlewareFn - Middleware function (req, next).
-   */
-  function use(middlewareFn) {
-    if (typeof middlewareFn === 'function') {
-      globalMiddlewares.push(middlewareFn);
-    }
-  }
-
-  /**
-   * Legacy route registration helper (for backward compatibility).
-   * 
-   * @param {string} method - HTTP Method ('GET' | 'POST' | 'PUT' | 'DELETE').
-   * @param {string} action - Action identifier (e.g. 'auth/login', 'jobs/advance-stage').
-   * @param {Array<Function>|Function} handlers - Middleware list and final handler function.
-   */
-  function register(method, action, handlers) {
-    const upperMethod = (method || 'GET').toUpperCase();
-    if (!legacyRoutes[upperMethod]) {
-      legacyRoutes[upperMethod] = {};
-    }
-    const handlerList = Array.isArray(handlers) ? handlers : [handlers];
-    legacyRoutes[upperMethod][action] = handlerList;
-
-    // Also register in central RouteRegistry for unified path resolution
-    if (typeof RouteRegistry !== 'undefined' && RouteRegistry.register) {
-      const path = action.startsWith('/') ? action : '/' + action;
-      const mainHandler = handlerList[handlerList.length - 1];
-      RouteRegistry.register(upperMethod, path, mainHandler, 'invoke', { requiresAuth: false });
-    }
-  }
-
-  /**
-   * Shorthand helper for registering GET routes.
-   * @param {string} action 
-   * @param {...Function} handlers 
-   */
-  function get(action, ...handlers) {
-    register('GET', action, handlers);
-  }
-
-  /**
-   * Shorthand helper for registering POST routes.
-   * @param {string} action 
-   * @param {...Function} handlers 
-   */
-  function post(action, ...handlers) {
-    register('POST', action, handlers);
-  }
-
-  /**
-   * Shorthand helper for registering PUT routes.
-   * @param {string} action 
-   * @param {...Function} handlers 
-   */
-  function put(action, ...handlers) {
-    register('PUT', action, handlers);
-  }
-
-  /**
-   * Shorthand helper for registering DELETE routes.
-   * @param {string} action 
-   * @param {...Function} handlers 
-   */
-  function del(action, ...handlers) {
-    register('DELETE', action, handlers);
-  }
 
   /**
    * Parses raw Google Apps Script HTTP request event object into standardized Request DTO.
@@ -112,9 +25,14 @@ const Router = (function () {
     const parameters = e.parameter || {};
     
     // Support HTTP method overriding via query parameter (_method=PUT)
-    const effectiveMethod = (parameters._method || httpMethod || 'GET').toUpperCase();
-    const action = parameters.action || parameters.path || 'health';
-    const path = action.startsWith('/') ? action : '/' + action;
+    const effectiveMethod = String(parameters._method || httpMethod || 'GET').toUpperCase();
+    const actionParam = parameters.action || parameters.path || 'system/health';
+    
+    // Extract endpoint path (support both path parameter or path info)
+    let path = parameters.path || actionParam;
+    if (!path.startsWith('/')) {
+      path = '/' + path;
+    }
 
     let body = {};
     if (e.postData && e.postData.contents) {
@@ -135,7 +53,7 @@ const Router = (function () {
     const req = {
       method: effectiveMethod,
       path: path,
-      action: action,
+      action: actionParam,
       query: parameters,
       params: {},
       body: body,
@@ -145,102 +63,76 @@ const Router = (function () {
       rawEvent: e
     };
 
-    // Run RequestIdMiddleware to attach unique requestId
-    if (typeof RequestIdMiddleware !== 'undefined' && RequestIdMiddleware.handle) {
-      RequestIdMiddleware.handle(req);
+    // Assign unique Request ID
+    if (typeof RequestIdMiddleware !== 'undefined' && RequestIdMiddleware.generateId) {
+      req.requestId = RequestIdMiddleware.generateId();
     } else if (typeof Utils !== 'undefined' && Utils.generateRequestId) {
       req.requestId = Utils.generateRequestId();
     } else {
-      req.requestId = `req_${Date.now()}`;
+      req.requestId = `req_${Date.now()}_${Math.floor(Math.random() * 65536).toString(16)}`;
     }
 
     return req;
   }
 
   /**
-   * Main request dispatcher. Resolves route, executes middleware pipeline, calls Controller action,
-   * and delegates exception handling to ErrorHandler.
+   * Main request dispatcher.
+   * Resolves route via RouteRegistry, executes MiddlewarePipeline, and delegates exceptions to ErrorHandler.
    * 
-   * @param {Object} e - GAS event object.
-   * @param {string} httpMethod - Inferred HTTP method.
-   * @returns {GoogleAppsScript.Content.TextOutput} Web App JSON HTTP response.
+   * @param {Object} e - GAS HTTP event object.
+   * @param {string} httpMethod - Inferred HTTP method ('GET' or 'POST').
+   * @returns {GoogleAppsScript.Content.TextOutput} Standardized Web App JSON response.
    */
   function dispatch(e, httpMethod) {
-    let req;
+    let req = null;
     try {
+      // 1. Receive request & parse into standardized DTO
       req = parseRequest(e, httpMethod);
 
       if (typeof Logger !== 'undefined' && Logger.info) {
-        Logger.info(`[Router] Incoming [${req.method}] request for path: '${req.path}' (requestId: ${req.requestId})`);
+        Logger.info(`[Router] Incoming [${req.method}] request for path '${req.path}' (requestId: ${req.requestId})`);
       }
 
-      // 1. Check dynamic RouteRegistry
-      let registryMatch = null;
-      if (typeof RouteRegistry !== 'undefined' && RouteRegistry.match) {
-        registryMatch = RouteRegistry.match(req.method, req.path);
+      // Ensure RouteConfig is initialized in central registry
+      if (typeof RouteConfig !== 'undefined' && RouteConfig.init) {
+        RouteConfig.init();
       }
 
-      if (registryMatch) {
-        req.params = registryMatch.params || {};
-        const routeDef = registryMatch.route;
+      // 2. Resolve Route via metadata-driven RouteRegistry
+      const matchResult = typeof RouteRegistry !== 'undefined' && RouteRegistry.match
+        ? RouteRegistry.match(req.method, req.path)
+        : null;
 
-        // Permission check middleware
-        if (routeDef.permissions && routeDef.permissions.length > 0) {
-          if (typeof PermissionMiddleware !== 'undefined' && PermissionMiddleware.check) {
-            PermissionMiddleware.check(req, routeDef.permissions);
-          }
+      // Handle Route Resolution Exceptions
+      if (!matchResult) {
+        if (typeof NotFoundError !== 'undefined') {
+          throw new NotFoundError(`Endpoint route [${req.method}] '${req.path}' was not found in RouteRegistry`, {
+            path: req.path,
+            method: req.method
+          });
         }
-
-        let controllerObj = routeDef.controller;
-        let actionResult;
-
-        if (typeof controllerObj === 'string' && typeof globalThis !== 'undefined' && globalThis[controllerObj]) {
-          controllerObj = globalThis[controllerObj];
-        }
-
-        if (typeof controllerObj === 'function') {
-          // Direct function handler
-          actionResult = controllerObj(req);
-        } else if (controllerObj && typeof controllerObj[routeDef.action] === 'function') {
-          // Controller object action method
-          actionResult = controllerObj[routeDef.action](req);
-        } else if (typeof routeDef.action === 'function') {
-          actionResult = routeDef.action(req);
-        } else {
-          throw typeof NotFoundError !== 'undefined'
-            ? new NotFoundError(`Target action '${routeDef.action}' on controller is not callable`)
-            : new Error(`Controller action not found`);
-        }
-
-        return formatOutput(actionResult, req.requestId);
+        throw new Error(`Endpoint route [${req.method}] '${req.path}' not found`);
       }
 
-      // 2. Fallback to Legacy Action Registry
-      const methodLegacyRoutes = legacyRoutes[req.method] || {};
-      const legacyHandlers = methodLegacyRoutes[req.action];
-
-      if (legacyHandlers && legacyHandlers.length > 0) {
-        const pipeline = [].concat(globalMiddlewares, legacyHandlers);
-        let index = 0;
-        let legacyResult = null;
-
-        function next(err) {
-          if (err) throw typeof err === 'string' ? new Error(err) : err;
-          if (index < pipeline.length) {
-            const currentHandler = pipeline[index++];
-            legacyResult = currentHandler(req, next);
-          }
+      // Handle Method Not Allowed
+      if (matchResult.methodNotAllowed) {
+        const allowed = (matchResult.allowedMethods || []).join(', ');
+        if (typeof ValidationError !== 'undefined') {
+          throw new ValidationError(`HTTP method [${req.method}] not allowed for '${req.path}'. Allowed methods: [${allowed}]`, {
+            method: req.method,
+            allowedMethods: matchResult.allowedMethods
+          });
         }
-
-        next();
-        return formatOutput(legacyResult, req.requestId);
+        throw new Error(`Method [${req.method}] Not Allowed for path '${req.path}'`);
       }
 
-      // 3. Unmatched route -> Throw NotFoundError
-      if (typeof NotFoundError !== 'undefined') {
-        throw new NotFoundError(`Endpoint route [${req.method}] '${req.path}' was not found in registry`);
-      }
-      throw new Error(`Endpoint route [${req.method}] '${req.path}' not found`);
+      // 3. Execute 7-stage Middleware Pipeline & Controller Action
+      const actionResult = typeof MiddlewarePipeline !== 'undefined' && MiddlewarePipeline.execute
+        ? MiddlewarePipeline.execute(req, matchResult)
+        : matchResult.route.controller[matchResult.route.action](req);
+
+      // 4. Return standardized JSON response output
+      return formatOutput(actionResult, req.requestId);
 
     } catch (err) {
       const reqId = req ? req.requestId : null;
@@ -248,7 +140,7 @@ const Router = (function () {
         return ErrorHandler.handle(err, reqId);
       }
 
-      // Fallback if ErrorHandler missing
+      // Fallback error response payload
       const errorMsg = err && err.message ? err.message : 'Internal Server Error';
       const errorObj = {
         success: false,
@@ -269,7 +161,7 @@ const Router = (function () {
   }
 
   /**
-   * Helper to format controller return value into final ContentService TextOutput response.
+   * Helper method to format controller return payloads into ContentService TextOutput responses.
    * @private
    * @param {*} result 
    * @param {string} requestId 
@@ -277,7 +169,7 @@ const Router = (function () {
    */
   function formatOutput(result, requestId) {
     if (result && typeof result.setMimeType === 'function') {
-      return result; // Already a ContentService output
+      return result; // Already a ContentService output object
     }
 
     let payload;
@@ -307,13 +199,38 @@ const Router = (function () {
     return ContentService.createTextOutput(JSON.stringify(payload)).setMimeType(ContentService.MimeType.JSON);
   }
 
+  /**
+   * Registration shorthand helpers for dynamic route registration (backward compatibility).
+   */
+  function register(method, path, controller, action, metadata) {
+    if (typeof RouteRegistry !== 'undefined' && RouteRegistry.register) {
+      RouteRegistry.register(method, path, controller, action, metadata);
+    }
+  }
+
+  function get(path, controller, action, metadata) {
+    register('GET', path, controller, action, metadata);
+  }
+
+  function post(path, controller, action, metadata) {
+    register('POST', path, controller, action, metadata);
+  }
+
+  function put(path, controller, action, metadata) {
+    register('PUT', path, controller, action, metadata);
+  }
+
+  function del(path, controller, action, metadata) {
+    register('DELETE', path, controller, action, metadata);
+  }
+
   return {
-    use: use,
+    dispatch: dispatch,
+    register: register,
     get: get,
     post: post,
     put: put,
-    del: del,
-    dispatch: dispatch
+    del: del
   };
 })();
 

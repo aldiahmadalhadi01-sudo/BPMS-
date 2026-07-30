@@ -5,6 +5,7 @@
  * Process History (JOB_PROCESS_HISTORY), Damage Assessments (JOB_DAMAGE), Photos (JOB_PHOTO),
  * Documents (JOB_DOCUMENT), QC Inspection Logs (JOB_QC), Job Pause/Hold Logs (JOB_STOP),
  * and Final Vehicle Deliveries (DELIVERY).
+ * Extends BaseRepository with domain-specific Job operations.
  * 
  * @module JobRepository
  */
@@ -12,16 +13,33 @@
 const JobRepository = (function () {
   'use strict';
 
+  // Resolve sheet names safely
+  const sheets = typeof Config !== 'undefined' && Config.SHEETS ? Config.SHEETS : {
+    JOB_HEADER: 'JOB_HEADER',
+    JOB_PROCESS: 'JOB_PROCESS',
+    JOB_PROCESS_HISTORY: 'JOB_PROCESS_HISTORY',
+    JOB_DAMAGE: 'JOB_DAMAGE',
+    JOB_PHOTO: 'JOB_PHOTO',
+    JOB_DOCUMENT: 'JOB_DOCUMENT',
+    JOB_QC: 'JOB_QC',
+    JOB_STOP: 'JOB_STOP',
+    DELIVERY: 'DELIVERY'
+  };
+
+  const ttlTransactional = typeof RepositoryConstants !== 'undefined'
+    ? RepositoryConstants.CACHE_TTL.TRANSACTIONAL
+    : 120;
+
   // Instantiate Repositories for all Job-related database sheets
-  const headerRepo = BaseRepository.create(Config.SHEETS.JOB_HEADER, 'jobId');
-  const processRepo = BaseRepository.create(Config.SHEETS.JOB_PROCESS, 'jobProcessId');
-  const historyRepo = BaseRepository.create(Config.SHEETS.JOB_PROCESS_HISTORY, 'historyId');
-  const damageRepo = BaseRepository.create(Config.SHEETS.JOB_DAMAGE, 'damageId');
-  const photoRepo = BaseRepository.create(Config.SHEETS.JOB_PHOTO, 'photoId');
-  const docRepo = BaseRepository.create(Config.SHEETS.JOB_DOCUMENT, 'documentId');
-  const qcRepo = BaseRepository.create(Config.SHEETS.JOB_QC, 'qcId');
-  const stopRepo = BaseRepository.create(Config.SHEETS.JOB_STOP, 'stopId');
-  const deliveryRepo = BaseRepository.create(Config.SHEETS.DELIVERY, 'deliveryId');
+  const headerRepo = BaseRepository.create(sheets.JOB_HEADER, 'jobId', { cacheTtlSeconds: ttlTransactional });
+  const processRepo = BaseRepository.create(sheets.JOB_PROCESS, 'jobProcessId', { cacheTtlSeconds: ttlTransactional });
+  const historyRepo = BaseRepository.create(sheets.JOB_PROCESS_HISTORY, 'historyId', { cacheTtlSeconds: ttlTransactional });
+  const damageRepo = BaseRepository.create(sheets.JOB_DAMAGE, 'damageId', { cacheTtlSeconds: ttlTransactional });
+  const photoRepo = BaseRepository.create(sheets.JOB_PHOTO, 'photoId', { cacheTtlSeconds: ttlTransactional });
+  const docRepo = BaseRepository.create(sheets.JOB_DOCUMENT, 'documentId', { cacheTtlSeconds: ttlTransactional });
+  const qcRepo = BaseRepository.create(sheets.JOB_QC, 'qcId', { cacheTtlSeconds: ttlTransactional });
+  const stopRepo = BaseRepository.create(sheets.JOB_STOP, 'stopId', { cacheTtlSeconds: ttlTransactional });
+  const deliveryRepo = BaseRepository.create(sheets.DELIVERY, 'deliveryId', { cacheTtlSeconds: ttlTransactional });
 
   /**
    * Finds a Job Header record by unique Job Number (e.g. 'JOB-2026-0042').
@@ -117,11 +135,9 @@ const JobRepository = (function () {
     const delivery = deliveryRepo.findOne(d => d.jobId == jobId);
 
     // Compute active SLA percentage
-    const slaPercentage = Utils.calculateSlaPercentage(
-      header.intakeDate || header.createdAt,
-      header.promisedDeliveryDate,
-      new Date()
-    );
+    const slaPercentage = typeof Utils !== 'undefined' && Utils.calculateSlaPercentage
+      ? Utils.calculateSlaPercentage(header.intakeDate || header.createdAt, header.promisedDeliveryDate, new Date())
+      : 100;
 
     return {
       header: header,
@@ -147,7 +163,7 @@ const JobRepository = (function () {
    */
   function createJobWithProcesses(jobHeaderData, processItems, damageItems) {
     if (!jobHeaderData) throw new Error('[JobRepository] Job Header data required');
-    const headerData = Utils.deepClone(jobHeaderData);
+    const headerData = typeof Utils !== 'undefined' && Utils.deepClone ? Utils.deepClone(jobHeaderData) : Object.assign({}, jobHeaderData);
 
     // Generate Job Number if missing (e.g. JOB-2026-0001)
     if (!headerData.jobNo) {
@@ -168,22 +184,22 @@ const JobRepository = (function () {
     // Save initial processes
     if (processItems && Array.isArray(processItems) && processItems.length > 0) {
       const processesToSave = processItems.map(p => {
-        const item = Utils.deepClone(p);
+        const item = typeof Utils !== 'undefined' && Utils.deepClone ? Utils.deepClone(p) : Object.assign({}, p);
         item.jobId = jobId;
         item.status = item.status || 'PENDING';
         return item;
       });
-      processRepo.batchSave(processesToSave);
+      processRepo.batchInsert(processesToSave);
     }
 
     // Save initial damage items
     if (damageItems && Array.isArray(damageItems) && damageItems.length > 0) {
       const damagesToSave = damageItems.map(d => {
-        const item = Utils.deepClone(d);
+        const item = typeof Utils !== 'undefined' && Utils.deepClone ? Utils.deepClone(d) : Object.assign({}, d);
         item.jobId = jobId;
         return item;
       });
-      damageRepo.batchSave(damagesToSave);
+      damageRepo.batchInsert(damagesToSave);
     }
 
     // Log initial history entry
@@ -196,7 +212,10 @@ const JobRepository = (function () {
       remarks: 'Job intake registered successfully'
     });
 
-    Logger.info(`[JobRepository] Created Job '${createdHeader.jobNo}' (${jobId})`);
+    if (typeof Logger !== 'undefined' && Logger.info) {
+      Logger.info(`[JobRepository] Created Job '${createdHeader.jobNo}' (${jobId})`);
+    }
+
     return createdHeader;
   }
 
@@ -222,7 +241,7 @@ const JobRepository = (function () {
     const updated = headerRepo.update(jobId, {
       currentStage: stageCode,
       currentStatus: newStatus,
-      updatedAt: Utils.formatIsoDate()
+      updatedAt: typeof Utils !== 'undefined' && Utils.formatIsoDate ? Utils.formatIsoDate() : new Date().toISOString()
     });
 
     // Log process history entry
@@ -237,7 +256,10 @@ const JobRepository = (function () {
       remarks: remarks || `Stage advanced from ${fromStage} to ${stageCode}`
     });
 
-    Logger.info(`[JobRepository] Advanced Job '${jobId}' from ${fromStage} to ${stageCode}`);
+    if (typeof Logger !== 'undefined' && Logger.info) {
+      Logger.info(`[JobRepository] Advanced Job '${jobId}' from ${fromStage} to ${stageCode}`);
+    }
+
     return updated;
   }
 
@@ -249,8 +271,8 @@ const JobRepository = (function () {
    */
   function addProcessHistory(historyData) {
     if (!historyData || !historyData.jobId) return null;
-    const data = Utils.deepClone(historyData);
-    data.changedAt = data.changedAt || Utils.formatIsoDate();
+    const data = typeof Utils !== 'undefined' && Utils.deepClone ? Utils.deepClone(historyData) : Object.assign({}, historyData);
+    data.changedAt = data.changedAt || (typeof Utils !== 'undefined' && Utils.formatIsoDate ? Utils.formatIsoDate() : new Date().toISOString());
     return historyRepo.save(data);
   }
 
@@ -262,8 +284,8 @@ const JobRepository = (function () {
    */
   function saveQCRecord(qcData) {
     if (!qcData || !qcData.jobId) throw new Error('[JobRepository] QC data requires jobId');
-    const data = Utils.deepClone(qcData);
-    data.inspectedAt = data.inspectedAt || Utils.formatIsoDate();
+    const data = typeof Utils !== 'undefined' && Utils.deepClone ? Utils.deepClone(qcData) : Object.assign({}, qcData);
+    data.inspectedAt = data.inspectedAt || (typeof Utils !== 'undefined' && Utils.formatIsoDate ? Utils.formatIsoDate() : new Date().toISOString());
     
     const savedQc = qcRepo.save(data);
 
@@ -288,8 +310,8 @@ const JobRepository = (function () {
    */
   function recordJobStop(stopData) {
     if (!stopData || !stopData.jobId) throw new Error('[JobRepository] Stop data requires jobId');
-    const data = Utils.deepClone(stopData);
-    data.stoppedAt = data.stoppedAt || Utils.formatIsoDate();
+    const data = typeof Utils !== 'undefined' && Utils.deepClone ? Utils.deepClone(stopData) : Object.assign({}, stopData);
+    data.stoppedAt = data.stoppedAt || (typeof Utils !== 'undefined' && Utils.formatIsoDate ? Utils.formatIsoDate() : new Date().toISOString());
     data.status = 'ACTIVE_STOP';
 
     const savedStop = stopRepo.save(data);
@@ -315,11 +337,13 @@ const JobRepository = (function () {
     if (!activeStop) return false;
 
     const now = new Date();
-    const durationHours = Utils.calculateDurationHours(activeStop.stoppedAt, now);
+    const durationHours = typeof Utils !== 'undefined' && Utils.calculateDurationHours
+      ? Utils.calculateDurationHours(activeStop.stoppedAt, now)
+      : 0;
 
     stopRepo.update(activeStop.stopId, {
       status: 'RESOLVED',
-      resumedAt: Utils.formatIsoDate(now),
+      resumedAt: typeof Utils !== 'undefined' && Utils.formatIsoDate ? Utils.formatIsoDate(now) : now.toISOString(),
       resumedBy: resumedBy || 'SYSTEM',
       durationHours: durationHours
     });
@@ -329,18 +353,32 @@ const JobRepository = (function () {
       currentStatus: 'IN_PROGRESS'
     });
 
-    Logger.info(`[JobRepository] Resumed job '${jobId}' after ${durationHours} hours on hold`);
+    if (typeof Logger !== 'undefined' && Logger.info) {
+      Logger.info(`[JobRepository] Resumed job '${jobId}' after ${durationHours} hours on hold`);
+    }
+
     return true;
   }
 
   return {
     // Base Header Delegations
+    sheetName: headerRepo.sheetName,
+    primaryKey: headerRepo.primaryKey,
+    readAll: headerRepo.readAll,
     findAll: headerRepo.findAll,
+    findWhere: headerRepo.findWhere,
     findById: headerRepo.findById,
     findOne: headerRepo.findOne,
+    exists: headerRepo.exists,
+    insert: headerRepo.insert,
     save: headerRepo.save,
     update: headerRepo.update,
+    upsert: headerRepo.upsert,
     remove: headerRepo.remove,
+    delete: headerRepo.remove,
+    batchInsert: headerRepo.batchInsert,
+    batchUpdate: headerRepo.batchUpdate,
+    batchDelete: headerRepo.batchDelete,
     count: headerRepo.count,
     clearCache: headerRepo.clearCache,
 
@@ -358,3 +396,7 @@ const JobRepository = (function () {
     resumeJob: resumeJob
   };
 })();
+
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = JobRepository;
+}

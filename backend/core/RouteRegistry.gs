@@ -1,8 +1,9 @@
 /**
- * Body & Paint Management System (BPMS) - Route Registry
+ * Body & Paint Management System (BPMS) - Central Route Registry
  * 
- * Centralized registry mapping HTTP methods and API endpoint path patterns to Controller actions.
- * Encapsulates route metadata, authorization requirements, and RBAC permission definitions.
+ * Metadata-driven route dictionary mapping HTTP methods and URL path patterns to Controllers & actions.
+ * Stores comprehensive route metadata including versioning, authorization, permissions, validation handlers,
+ * rate limits, audit flags, and documentation tags.
  * 
  * @module RouteRegistry
  */
@@ -11,13 +12,13 @@ const RouteRegistry = (function () {
   'use strict';
 
   /**
-   * Internal route registry storage array.
+   * Internal route registry collection.
    * @type {Array<Object>}
    */
   const routes = [];
 
   /**
-   * Normalizes path string for consistent matching (removes trailing slashes, converts to lowercase).
+   * Normalizes URL path string for consistent matching (removes trailing slash, ensures leading slash, lowercase).
    * @private
    * @param {string} pathStr 
    * @returns {string}
@@ -31,63 +32,102 @@ const RouteRegistry = (function () {
   }
 
   /**
-   * Registers a new API route definition in the central registry.
-   * 
-   * @param {string} method - HTTP Method ('GET', 'POST', 'PUT', 'DELETE').
-   * @param {string} path - Endpoint path pattern (e.g., '/api/v1/system/health').
-   * @param {Object|string} controller - Controller object or string identifier.
-   * @param {string} action - Controller method name to invoke.
-   * @param {Object} [metadata={}] - Route configuration options (requiresAuth, permissions, description).
+   * Normalizes HTTP method string to uppercase.
+   * @private
+   * @param {string} methodStr 
+   * @returns {string}
    */
-  function register(method, path, controller, action, metadata) {
-    const httpMethod = String(method || 'GET').toUpperCase();
-    const cleanPath = normalizePath(path);
-    const meta = metadata || {};
+  function normalizeMethod(methodStr) {
+    return String(methodStr || 'GET').toUpperCase();
+  }
 
-    const routeEntry = {
-      method: httpMethod,
-      path: cleanPath,
-      controller: controller,
-      action: action,
-      requiresAuth: meta.requiresAuth !== false, // default true
-      permissions: meta.permissions || [],
-      description: meta.description || ''
-    };
+  /**
+   * Registers a new route entry in the central registry.
+   * Accepts either a single Route Definition object or positional parameters.
+   * 
+   * @param {Object|string} methodOrDef - Route Definition Object or HTTP Method string.
+   * @param {string} [path] - Endpoint path pattern (e.g. '/api/v1/system/health').
+   * @param {Object|string} [controller] - Controller class/object or global string name.
+   * @param {string} [action] - Controller action method name.
+   * @param {Object} [metadata={}] - Additional route metadata.
+   */
+  function register(methodOrDef, path, controller, action, metadata) {
+    let routeEntry = {};
 
-    // Replace if exact route already registered
-    const existingIdx = routes.findIndex(r => r.method === httpMethod && r.path === cleanPath);
+    if (methodOrDef && typeof methodOrDef === 'object' && methodOrDef.path) {
+      // Registered via definition object
+      const def = methodOrDef;
+      routeEntry = {
+        method: normalizeMethod(def.method),
+        path: normalizePath(def.path),
+        controller: def.controller,
+        action: def.action,
+        requiresAuth: def.requiresAuth !== false,
+        permissions: Array.isArray(def.permissions) ? def.permissions : [],
+        validator: def.validator || null,
+        description: def.description || '',
+        version: def.version || 'v1',
+        tags: Array.isArray(def.tags) ? def.tags : [],
+        rateLimit: typeof def.rateLimit === 'number' ? def.rateLimit : null,
+        audit: Boolean(def.audit)
+      };
+    } else {
+      // Registered via positional arguments
+      const meta = metadata || {};
+      routeEntry = {
+        method: normalizeMethod(methodOrDef),
+        path: normalizePath(path),
+        controller: controller,
+        action: action,
+        requiresAuth: meta.requiresAuth !== false,
+        permissions: Array.isArray(meta.permissions) ? meta.permissions : [],
+        validator: meta.validator || null,
+        description: meta.description || '',
+        version: meta.version || 'v1',
+        tags: Array.isArray(meta.tags) ? meta.tags : [],
+        rateLimit: typeof meta.rateLimit === 'number' ? meta.rateLimit : null,
+        audit: Boolean(meta.audit)
+      };
+    }
+
+    // Upsert route entry if duplicate method + path already exists
+    const existingIdx = routes.findIndex(
+      r => r.method === routeEntry.method && r.path === routeEntry.path
+    );
+
     if (existingIdx !== -1) {
       routes[existingIdx] = routeEntry;
     } else {
       routes.push(routeEntry);
     }
-
-    if (typeof Logger !== 'undefined' && Logger.info) {
-      Logger.info(`[RouteRegistry] Registered route [${httpMethod}] ${cleanPath} -> ${typeof controller === 'string' ? controller : 'Controller'}.${action}`);
-    }
   }
 
   /**
-   * Matches an incoming HTTP request method and path against registered route entries.
+   * Matches an incoming HTTP request method and URL path against registered routes.
    * 
-   * @param {string} method - Request HTTP method.
-   * @param {string} path - Request endpoint path.
-   * @returns {Object|null} Matching route object or null if not registered.
+   * @param {string} method - Incoming HTTP request method.
+   * @param {string} path - Incoming endpoint URL path.
+   * @returns {Object|null} Match result containing { route, params } or methodNotAllowed metadata.
    */
   function match(method, path) {
-    const httpMethod = String(method || 'GET').toUpperCase();
+    // Auto-populate registry from RouteConfig if currently empty
+    if (routes.length === 0 && typeof RouteConfig !== 'undefined' && RouteConfig.init) {
+      RouteConfig.init();
+    }
+
+    const httpMethod = normalizeMethod(method);
     const cleanPath = normalizePath(path);
 
-    // 1. Direct path lookup
-    const directMatch = routes.find(r => r.method === httpMethod && r.path === cleanPath);
-    if (directMatch) {
+    // 1. Direct path & method exact match
+    const exactMatch = routes.find(r => r.method === httpMethod && r.path === cleanPath);
+    if (exactMatch) {
       return {
-        route: directMatch,
+        route: exactMatch,
         params: {}
       };
     }
 
-    // 2. Query/Parameter path matching (e.g. /api/v1/jobs/:id)
+    // 2. Dynamic parameter route match (e.g. /api/v1/jobs/:id)
     for (let i = 0; i < routes.length; i++) {
       const r = routes[i];
       if (r.method !== httpMethod) continue;
@@ -116,6 +156,16 @@ const RouteRegistry = (function () {
           params: params
         };
       }
+    }
+
+    // 3. Method Not Allowed Check: Path exists under a different HTTP method
+    const matchingPaths = routes.filter(r => r.path === cleanPath);
+    if (matchingPaths.length > 0) {
+      const allowedMethods = matchingPaths.map(r => r.method);
+      return {
+        methodNotAllowed: true,
+        allowedMethods: allowedMethods
+      };
     }
 
     return null;

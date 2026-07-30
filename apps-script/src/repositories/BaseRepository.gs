@@ -1,9 +1,9 @@
 /**
  * Body & Paint Management System (BPMS) - Base Sheet Repository
  * 
- * Abstract repository class for Google Spreadsheet API persistence. Encapsulates
- * low-level sheet reads/writes, header-to-object mapping, in-memory RAM caching,
- * auto-indexing, soft deletes, batch operations, script locking, and pagination.
+ * Abstract base repository for Google Spreadsheet API persistence. Encapsulates
+ * low-level sheet reads/writes, header-to-object mapping, in-memory CacheService caching,
+ * auto-indexing, soft deletes, batch operations, script locking, and validation.
  * Repositories are the ONLY layer allowed to access SpreadsheetApp.
  * 
  * @module BaseRepository
@@ -13,45 +13,160 @@ const BaseRepository = (function () {
   'use strict';
 
   /**
-   * Helper to retrieve Google Sheet instance with error checking.
+   * Cached Spreadsheet instance handle to avoid repeated openById calls.
+   * @type {GoogleAppsScript.Spreadsheet.Spreadsheet|null}
+   */
+  let cachedSpreadsheetInstance = null;
+
+  /**
+   * Opens and returns the target Google Spreadsheet document.
+   * Caches the spreadsheet handle per execution context for peak performance.
    * 
-   * @param {string} sheetName - Name of the worksheet.
+   * @returns {GoogleAppsScript.Spreadsheet.Spreadsheet}
+   */
+  function openSpreadsheet() {
+    if (cachedSpreadsheetInstance) {
+      return cachedSpreadsheetInstance;
+    }
+
+    const ssId = typeof Environment !== 'undefined' && Environment.getSpreadsheetId
+      ? Environment.getSpreadsheetId()
+      : (typeof Config !== 'undefined' && Config.getSpreadsheetId ? Config.getSpreadsheetId() : null);
+
+    if (ssId) {
+      cachedSpreadsheetInstance = SpreadsheetApp.openById(ssId);
+    } else {
+      cachedSpreadsheetInstance = SpreadsheetApp.getActiveSpreadsheet();
+    }
+
+    if (!cachedSpreadsheetInstance) {
+      throw new Error(`[BaseRepository] Failed to acquire Google Spreadsheet handle (ID: '${ssId}')`);
+    }
+
+    return cachedSpreadsheetInstance;
+  }
+
+  /**
+   * Opens a specific worksheet tab by name from the active spreadsheet.
+   * 
+   * @param {string} sheetName - Name of worksheet tab.
    * @returns {GoogleAppsScript.Spreadsheet.Sheet}
    */
   function openSheet(sheetName) {
-    const ssId = typeof Environment !== 'undefined' && Environment.getSpreadsheetId ? Environment.getSpreadsheetId() : (typeof Config !== 'undefined' && Config.getSpreadsheetId ? Config.getSpreadsheetId() : null);
-    let ss;
-    if (ssId) {
-      ss = SpreadsheetApp.openById(ssId);
-    } else {
-      ss = SpreadsheetApp.getActiveSpreadsheet();
-    }
-    if (!ss) {
-      throw new Error(`[BaseRepository] Failed to open spreadsheet with ID: '${ssId}'`);
-    }
+    if (!sheetName) throw new Error('[BaseRepository] sheetName parameter is required');
+    const ss = openSpreadsheet();
     const sheet = ss.getSheetByName(sheetName);
     if (!sheet) {
-      throw new Error(`[BaseRepository] Sheet '${sheetName}' does not exist in target spreadsheet`);
+      throw new Error(`[BaseRepository] Sheet '${sheetName}' does not exist in spreadsheet ID '${ss.getId()}'`);
     }
     return sheet;
   }
 
   /**
-   * Generates a cache key string for a sheet.
-   * @private
-   * @param {string} sheetName 
-   * @returns {string}
+   * Generates a key-to-column index mapping for a sheet header row.
+   * 
+   * @param {string} sheetName - Target sheet name.
+   * @returns {Object} Map of header key -> 0-indexed column index.
    */
-  function getCacheKey(sheetName) {
-    return `bpms_repo_cache_${sheetName}`;
+  function getHeaderMap(sheetName) {
+    const sheet = openSheet(sheetName);
+    const lastCol = sheet.getLastColumn();
+    if (lastCol === 0) return {};
+
+    const headerRow = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
+    const map = {};
+    headerRow.forEach((colName, index) => {
+      const cleanHeader = String(colName || '').trim();
+      if (cleanHeader) {
+        map[cleanHeader] = index;
+      }
+    });
+    return map;
   }
 
   /**
-   * Executes a high-performance batch range read in a single API call.
+   * Generates cache key for repository sheet entries.
+   * @private
+   */
+  function getCacheKey(sheetName) {
+    const ns = typeof RepositoryConstants !== 'undefined' ? RepositoryConstants.CACHE_NAMESPACE.REPO : 'bpms_repo_cache_';
+    return `${ns}${sheetName}`;
+  }
+
+  /**
+   * Reads value from CacheService.
    * 
-   * @param {string} sheetName - Target sheet tab name.
-   * @param {string} [rangeA1] - Optional specific A1 notation range (e.g. 'A1:Z100').
-   * @returns {Array<Array<*>>} Matrix of row values.
+   * @param {string} key 
+   * @returns {*} Parsed value or null
+   */
+  function getCached(key) {
+    try {
+      if (typeof CacheRepository !== 'undefined' && CacheRepository.get) {
+        return CacheRepository.get(key);
+      }
+      if (typeof CacheService !== 'undefined' && CacheService.getScriptCache) {
+        const str = CacheService.getScriptCache().get(key);
+        if (str) {
+          return typeof Utils !== 'undefined' && Utils.safeJsonParse ? Utils.safeJsonParse(str, null) : JSON.parse(str);
+        }
+      }
+    } catch (e) {
+      // Ignore cache error
+    }
+    return null;
+  }
+
+  /**
+   * Stores value into CacheService.
+   * 
+   * @param {string} key 
+   * @param {*} value 
+   * @param {number} [ttl=600] 
+   */
+  function setCached(key, value, ttl) {
+    const ttlSeconds = typeof ttl === 'number' ? ttl : 600;
+    try {
+      if (typeof CacheRepository !== 'undefined' && CacheRepository.put) {
+        CacheRepository.put(key, value, ttlSeconds);
+        return;
+      }
+      if (value !== undefined && value !== null && typeof CacheService !== 'undefined' && CacheService.getScriptCache) {
+        const jsonStr = typeof Utils !== 'undefined' && Utils.safeJsonStringify ? Utils.safeJsonStringify(value) : JSON.stringify(value);
+        if (jsonStr.length < 90000) {
+          CacheService.getScriptCache().put(key, jsonStr, ttlSeconds);
+        }
+      }
+    } catch (e) {
+      // Ignore cache write error
+    }
+  }
+
+  /**
+   * Removes cache key from CacheService.
+   * 
+   * @param {string} sheetName 
+   */
+  function invalidateCache(sheetName) {
+    const key = getCacheKey(sheetName);
+    try {
+      if (typeof CacheRepository !== 'undefined' && CacheRepository.remove) {
+        CacheRepository.remove(key);
+        return;
+      }
+      if (typeof CacheService !== 'undefined' && CacheService.getScriptCache) {
+        CacheService.getScriptCache().remove(key);
+      }
+    } catch (e) {
+      // Ignore cache remove error
+    }
+  }
+
+  /**
+   * Executes batch range matrix read in a single API round-trip.
+   * 
+   * @param {string} sheetName - Target worksheet.
+   * @param {string} [rangeA1] - Optional specific A1 notation range.
+   * @returns {Array<Array<*>>} 2D Matrix of row cells.
    */
   function batchRead(sheetName, rangeA1) {
     const sheet = openSheet(sheetName);
@@ -62,12 +177,12 @@ const BaseRepository = (function () {
   }
 
   /**
-   * High-performance bulk matrix writer. Writes 2D matrix in a single batch RPC call.
+   * Executes batch write of 2D matrix in a single API call.
    * 
-   * @param {string} sheetName - Target sheet tab name.
-   * @param {Array<Array<*>>} rowsMatrix - 2D matrix of cell values.
-   * @param {number} [startRow] - Optional start row 1-indexed.
-   * @param {number} [startCol=1] - Optional start col 1-indexed.
+   * @param {string} sheetName 
+   * @param {Array<Array<*>>} rowsMatrix 
+   * @param {number} [startRow] 1-indexed start row.
+   * @param {number} [startCol=1] 1-indexed start col.
    * @returns {number} Count of rows written.
    */
   function batchWrite(sheetName, rowsMatrix, startRow, startCol) {
@@ -87,112 +202,93 @@ const BaseRepository = (function () {
   }
 
   /**
-   * Executes a database lock wrapper using LockService.
+   * Acquires LockService lock for critical section execution.
    * 
-   * @param {string} lockKey - Lock identifier label.
-   * @param {Function} callbackFn - Callback operation.
-   * @param {number} [timeoutMs=10000] - Lock wait timeout in milliseconds.
-   * @returns {*} Callback result.
+   * @param {string} lockKey - Identifier.
+   * @param {number} [timeoutMs=10000] 
+   * @returns {GoogleAppsScript.Lock.Lock} Acquired script lock object.
    */
-  function lock(lockKey, callbackFn, timeoutMs) {
+  function beginLock(lockKey, timeoutMs) {
     const waitMs = typeof timeoutMs === 'number' ? timeoutMs : 10000;
-    let scriptLock = null;
-    let acquired = false;
-
-    try {
-      if (typeof LockService !== 'undefined' && LockService.getScriptLock) {
-        scriptLock = LockService.getScriptLock();
-        acquired = scriptLock.tryLock(waitMs);
-        if (!acquired) {
-          throw new Error(`[BaseRepository] Could not acquire script lock '${lockKey}' within ${waitMs}ms`);
-        }
+    if (typeof LockService !== 'undefined' && LockService.getScriptLock) {
+      const lock = LockService.getScriptLock();
+      const acquired = lock.tryLock(waitMs);
+      if (!acquired) {
+        throw new Error(`[BaseRepository] Failed to acquire lock '${lockKey}' within ${waitMs}ms`);
       }
-      return callbackFn();
-    } finally {
-      if (scriptLock && acquired) {
-        try {
-          scriptLock.releaseLock();
-        } catch (e) {
-          // Ignore release lock error
-        }
-      }
+      return lock;
     }
+    return null;
   }
 
   /**
-   * Wraps read operation with script level caching.
+   * Releases an acquired LockService lock safely.
    * 
-   * @param {string} cacheKey - Storage cache key.
-   * @param {Function} fetchFn - Function to resolve data if cache miss.
-   * @param {number} [ttlSeconds=600] - Cache time-to-live in seconds.
-   * @returns {*}
+   * @param {GoogleAppsScript.Lock.Lock} scriptLock 
    */
-  function cache(cacheKey, fetchFn, ttlSeconds) {
-    const ttl = typeof ttlSeconds === 'number' ? ttlSeconds : 600;
-    try {
-      if (typeof CacheService !== 'undefined' && CacheService.getScriptCache) {
-        const cached = CacheService.getScriptCache().get(cacheKey);
-        if (cached) {
-          const parsed = typeof Utils !== 'undefined' && Utils.safeJsonParse ? Utils.safeJsonParse(cached, null) : JSON.parse(cached);
-          if (parsed) return parsed;
-        }
+  function releaseLock(scriptLock) {
+    if (scriptLock) {
+      try {
+        scriptLock.releaseLock();
+      } catch (e) {
+        // Lock already released or expired
       }
-    } catch (e) {
-      // Ignore cache lookup failure
     }
-
-    const data = fetchFn();
-    try {
-      if (data && typeof CacheService !== 'undefined' && CacheService.getScriptCache) {
-        const jsonStr = typeof Utils !== 'undefined' && Utils.safeJsonStringify ? Utils.safeJsonStringify(data) : JSON.stringify(data);
-        if (jsonStr.length < 100000) {
-          CacheService.getScriptCache().put(cacheKey, jsonStr, ttl);
-        }
-      }
-    } catch (e) {
-      // Ignore cache write error
-    }
-    return data;
   }
 
   /**
-   * Creates a Repository Instance for a specific Google Sheet table.
+   * Validates sheet headers against expected schema structure.
    * 
-   * @param {string} sheetName - Sheet table name from Config.SHEETS.
-   * @param {string} [idField="id"] - Primary key column header name.
-   * @param {Object} [options] - Repository options (e.g. cacheTtlSeconds).
-   * @returns {Object} Repository instance.
+   * @param {string} sheetName 
+   * @param {Array<string>} expectedHeaders 
+   * @returns {boolean} True if all expected headers exist.
+   */
+  function validateHeader(sheetName, expectedHeaders) {
+    if (!expectedHeaders || expectedHeaders.length === 0) return true;
+    const headerMap = getHeaderMap(sheetName);
+    const missing = expectedHeaders.filter(h => headerMap[h] === undefined);
+    if (missing.length > 0) {
+      if (typeof Logger !== 'undefined' && Logger.warn) {
+        Logger.warn(`[BaseRepository] Sheet '${sheetName}' missing expected headers: [${missing.join(', ')}]`);
+      }
+      return false;
+    }
+    return true;
+  }
+
+  /**
+   * Creates a Repository Instance bound to a specific Google Sheet table.
+   * 
+   * @param {string} sheetName - Target worksheet name.
+   * @param {string} [idField="id"] - Primary key header column name.
+   * @param {Object} [options] - Configuration parameters.
+   * @returns {Object} Full entity repository object.
    */
   function create(sheetName, idField, options) {
     const primaryKey = idField || 'id';
     const opts = options || {};
-    const defaultTtl = typeof Config !== 'undefined' && Config.DEFAULTS ? Config.DEFAULTS.CACHE_TTL_MASTER_SECONDS : 600;
+    const defaultTtl = typeof RepositoryConstants !== 'undefined'
+      ? RepositoryConstants.CACHE_TTL.MASTER_DATA
+      : 600;
     const cacheTtl = opts.cacheTtlSeconds || defaultTtl;
 
     /**
-     * Reads all rows from sheet as plain JavaScript Objects.
+     * Reads all raw rows from sheet and converts to entity objects.
+     * Uses CacheService when available.
      * 
-     * @param {boolean} [forceRefresh=false] - Skip cache read.
+     * @param {boolean} [forceRefresh=false]
      * @returns {Array<Object>}
      */
     function readAll(forceRefresh) {
       const cacheKey = getCacheKey(sheetName);
       if (!forceRefresh) {
-        try {
-          const cachedVal = CacheService.getScriptCache().get(cacheKey);
-          if (cachedVal) {
-            const parsed = typeof Utils !== 'undefined' && Utils.safeJsonParse ? Utils.safeJsonParse(cachedVal, null) : JSON.parse(cachedVal);
-            if (parsed && Array.isArray(parsed)) {
-              return parsed;
-            }
-          }
-        } catch (e) {
-          // Fall back to sheet read
+        const cached = getCached(cacheKey);
+        if (cached && Array.isArray(cached)) {
+          return cached;
         }
       }
 
-      const sheet = openSheet(sheetName);
-      const data = sheet.getDataRange().getValues();
+      const data = batchRead(sheetName);
       if (!data || data.length <= 1) {
         return [];
       }
@@ -200,7 +296,6 @@ const BaseRepository = (function () {
       const headers = data[0].map(h => String(h).trim());
       const rows = data.slice(1);
 
-      // Filter out completely blank rows
       const records = rows.filter(row => row.some(cell => cell !== '' && cell !== null && cell !== undefined))
         .map(row => {
           const item = {};
@@ -212,35 +307,22 @@ const BaseRepository = (function () {
           return item;
         });
 
-      // Populate Cache
-      try {
-        const jsonStr = typeof Utils !== 'undefined' && Utils.safeJsonStringify ? Utils.safeJsonStringify(records) : JSON.stringify(records);
-        if (jsonStr.length < 100000) {
-          CacheService.getScriptCache().put(cacheKey, jsonStr, cacheTtl);
-        }
-      } catch (e) {
-        // Cache write ignore
-      }
-
+      setCached(cacheKey, records, cacheTtl);
       return records;
     }
 
     /**
-     * Clears RAM cache for this repository.
+     * Clears cache for this specific repository sheet.
      */
     function clearCache() {
-      try {
-        CacheService.getScriptCache().remove(getCacheKey(sheetName));
-      } catch (e) {
-        // Ignore cache clear error
-      }
+      invalidateCache(sheetName);
     }
 
     /**
-     * Retrieves all records matching a filter criteria, with pagination and sorting support.
+     * Retrieves records based on filter and query parameters.
      * 
-     * @param {Object|Function} [filter] - Property value match object or custom predicate callback.
-     * @param {Object} [queryParams] - { page: 1, limit: 20, sortBy: 'createdAt', sortOrder: 'DESC', includeDeleted: false }
+     * @param {Object|Function} [filter] 
+     * @param {Object} [queryParams] 
      * @returns {Object} { data: Array<Object>, total: number, page: number, limit: number, totalPages: number }
      */
     function findAll(filter, queryParams) {
@@ -248,12 +330,10 @@ const BaseRepository = (function () {
       const includeDeleted = params.includeDeleted === true;
       let records = readAll();
 
-      // Soft delete filtering
       if (!includeDeleted) {
         records = records.filter(r => r.isDeleted !== true && r.isDeleted !== 'TRUE' && r.isDeleted !== 1);
       }
 
-      // Apply Filter
       if (typeof filter === 'function') {
         records = records.filter(filter);
       } else if (filter && typeof filter === 'object') {
@@ -273,7 +353,6 @@ const BaseRepository = (function () {
 
       const total = records.length;
 
-      // Apply Sorting
       if (params.sortBy) {
         const sortKey = params.sortBy;
         const isDesc = String(params.sortOrder || 'ASC').toUpperCase() === 'DESC';
@@ -288,12 +367,8 @@ const BaseRepository = (function () {
         });
       }
 
-      // Apply Pagination
-      const maxPageSize = typeof Config !== 'undefined' && Config.DEFAULTS ? Config.DEFAULTS.MAX_PAGE_SIZE : 100;
-      const defaultPageSize = typeof Config !== 'undefined' && Config.DEFAULTS ? Config.DEFAULTS.DEFAULT_PAGE_SIZE : 20;
-
       const page = Math.max(1, parseInt(params.page || 1, 10));
-      const limit = Math.min(maxPageSize, Math.max(1, parseInt(params.limit || defaultPageSize, 10)));
+      const limit = Math.min(500, Math.max(1, parseInt(params.limit || 50, 10)));
       const offset = (page - 1) * limit;
       const paginatedData = records.slice(offset, offset + limit);
       const totalPages = Math.ceil(total / limit) || 1;
@@ -308,10 +383,22 @@ const BaseRepository = (function () {
     }
 
     /**
-     * Finds a single entity by its primary key ID value.
+     * Executes predicate filter query on repository records.
      * 
-     * @param {string|number} id - Target primary key value.
-     * @returns {Object|null} Matching entity object or null.
+     * @param {Function} predicate 
+     * @returns {Array<Object>}
+     */
+    function findWhere(predicate) {
+      if (typeof predicate !== 'function') return [];
+      const res = findAll(predicate, { limit: 10000 });
+      return res.data || [];
+    }
+
+    /**
+     * Finds single record by primary key ID.
+     * 
+     * @param {string|number} id 
+     * @returns {Object|null}
      */
     function findById(id) {
       if (id === undefined || id === null || id === '') return null;
@@ -321,9 +408,9 @@ const BaseRepository = (function () {
     }
 
     /**
-     * Finds the first entity matching filter conditions.
+     * Finds first record matching predicate/object filter.
      * 
-     * @param {Object|Function} filter - Filter predicate or property matching object.
+     * @param {Object|Function} filter 
      * @returns {Object|null}
      */
     function findOne(filter) {
@@ -332,35 +419,41 @@ const BaseRepository = (function () {
     }
 
     /**
-     * Inserts a new record into the spreadsheet sheet.
-     * Auto-populates Primary Key UUID, createdAt, and updatedAt timestamps.
+     * Checks if record matching filter exists in database.
      * 
-     * @param {Object} entityData - New record DTO.
-     * @returns {Object} Newly created record object.
+     * @param {Object|Function} filter 
+     * @returns {boolean}
      */
-    function save(entityData) {
+    function exists(filter) {
+      return findOne(filter) !== null;
+    }
+
+    /**
+     * Inserts a new record into sheet with primary key and ISO timestamps.
+     * 
+     * @param {Object} entityData 
+     * @returns {Object} Created record.
+     */
+    function insert(entityData) {
       const sheet = openSheet(sheetName);
-      const data = sheet.getDataRange().getValues();
-      if (!data || data.length === 0) {
-        throw new Error(`[BaseRepository] Sheet '${sheetName}' is missing header row`);
+      const headerMap = getHeaderMap(sheetName);
+      const headers = Object.keys(headerMap);
+      if (headers.length === 0) {
+        throw new Error(`[BaseRepository] Sheet '${sheetName}' contains no header metadata`);
       }
 
-      const headers = data[0].map(h => String(h).trim());
       const record = typeof Utils !== 'undefined' && Utils.deepClone ? Utils.deepClone(entityData || {}) : Object.assign({}, entityData);
 
-      // Auto-assign primary key if missing
       if (!record[primaryKey]) {
         const genId = typeof Utils !== 'undefined' && Utils.generateRequestId ? Utils.generateRequestId() : 'id_' + Date.now();
         record[primaryKey] = genId.replace('req-', `${sheetName.toLowerCase()}_`);
       }
 
-      // Auto-assign timestamps
       const nowIso = typeof Utils !== 'undefined' && Utils.formatIsoDate ? Utils.formatIsoDate() : new Date().toISOString();
       record.createdAt = record.createdAt || nowIso;
       record.updatedAt = nowIso;
       if (record.isDeleted === undefined) record.isDeleted = false;
 
-      // Convert object to row matrix aligned with sheet headers
       const rowToAppend = headers.map(header => {
         const val = record[header];
         if (val === undefined || val === null) return '';
@@ -368,40 +461,59 @@ const BaseRepository = (function () {
         return val;
       });
 
-      sheet.appendRow(rowToAppend);
-      clearCache();
+      const lock = beginLock(`lock_${sheetName}`);
+      try {
+        sheet.appendRow(rowToAppend);
+        clearCache();
 
-      if (typeof Logger !== 'undefined' && Logger.info) {
-        Logger.info(`[BaseRepository] Created record in '${sheetName}' with ${primaryKey}='${record[primaryKey]}'`);
+        // Audit Trail auto-logging if available
+        if (typeof AuditRepository !== 'undefined' && AuditRepository.log) {
+          AuditRepository.log({
+            module: sheetName,
+            action: typeof RepositoryConstants !== 'undefined' ? RepositoryConstants.AUDIT_ACTION.INSERT : 'INSERT',
+            newValue: record,
+            status: 'SUCCESS'
+          });
+        }
+      } finally {
+        releaseLock(lock);
       }
+
       return record;
     }
 
     /**
-     * Updates an existing record in place inside the Google Sheet by primary key ID.
+     * Alias for insert.
+     */
+    function save(entityData) {
+      return insert(entityData);
+    }
+
+    /**
+     * Updates an existing record by primary key ID.
      * 
-     * @param {string|number} id - Target primary key value.
-     * @param {Object} updateData - Partial update object properties.
-     * @returns {Object|null} Updated full record object or null if not found.
+     * @param {string|number} id 
+     * @param {Object} updateData 
+     * @returns {Object|null} Updated entity or null if not found.
      */
     function update(id, updateData) {
       if (id === undefined || id === null || id === '') return null;
       const sheet = openSheet(sheetName);
-      const data = sheet.getDataRange().getValues();
+      const data = batchRead(sheetName);
       if (!data || data.length <= 1) return null;
 
       const headers = data[0].map(h => String(h).trim());
       const pkIndex = headers.indexOf(primaryKey);
       if (pkIndex === -1) {
-        throw new Error(`[BaseRepository] Primary key field '${primaryKey}' not found in headers of sheet '${sheetName}'`);
+        throw new Error(`[BaseRepository] Primary key column '${primaryKey}' missing in sheet '${sheetName}'`);
       }
 
-      let targetRowIndex = -1; // 1-based sheet row index
+      let targetRowIndex = -1;
       let existingRecord = null;
 
       for (let i = 1; i < data.length; i++) {
         if (data[i][pkIndex] == id) {
-          targetRowIndex = i + 1; // Spreadsheet 1-indexed
+          targetRowIndex = i + 1; // 1-indexed
           existingRecord = {};
           headers.forEach((h, idx) => existingRecord[h] = data[i][idx]);
           break;
@@ -409,15 +521,11 @@ const BaseRepository = (function () {
       }
 
       if (targetRowIndex === -1 || !existingRecord) {
-        if (typeof Logger !== 'undefined' && Logger.warn) {
-          Logger.warn(`[BaseRepository] Record with ${primaryKey}='${id}' not found for update in '${sheetName}'`);
-        }
         return null;
       }
 
-      // Merge existing with updates
       const updatedRecord = Object.assign({}, existingRecord, updateData, {
-        [primaryKey]: id, // Preserve ID
+        [primaryKey]: id,
         updatedAt: typeof Utils !== 'undefined' && Utils.formatIsoDate ? Utils.formatIsoDate() : new Date().toISOString()
       });
 
@@ -428,20 +536,32 @@ const BaseRepository = (function () {
         return val;
       });
 
-      sheet.getRange(targetRowIndex, 1, 1, headers.length).setValues([rowValues]);
-      clearCache();
+      const lock = beginLock(`lock_${sheetName}`);
+      try {
+        sheet.getRange(targetRowIndex, 1, 1, headers.length).setValues([rowValues]);
+        clearCache();
 
-      if (typeof Logger !== 'undefined' && Logger.info) {
-        Logger.info(`[BaseRepository] Updated record in '${sheetName}' at row ${targetRowIndex} (${primaryKey}='${id}')`);
+        if (typeof AuditRepository !== 'undefined' && AuditRepository.log) {
+          AuditRepository.log({
+            module: sheetName,
+            action: typeof RepositoryConstants !== 'undefined' ? RepositoryConstants.AUDIT_ACTION.UPDATE : 'UPDATE',
+            oldValue: existingRecord,
+            newValue: updatedRecord,
+            status: 'SUCCESS'
+          });
+        }
+      } finally {
+        releaseLock(lock);
       }
+
       return updatedRecord;
     }
 
     /**
-     * Deletes a record from sheet (Soft delete by default, setting isDeleted=true).
+     * Deletes record by primary key ID (Soft delete setting isDeleted=true by default).
      * 
-     * @param {string|number} id - Target primary key ID.
-     * @param {boolean} [hardDelete=false] - Perform physical sheet row removal if true.
+     * @param {string|number} id 
+     * @param {boolean} [hardDelete=false] 
      * @returns {boolean} True if successfully deleted.
      */
     function remove(id, hardDelete) {
@@ -453,42 +573,76 @@ const BaseRepository = (function () {
       }
 
       const sheet = openSheet(sheetName);
-      const data = sheet.getDataRange().getValues();
+      const data = batchRead(sheetName);
       if (!data || data.length <= 1) return false;
 
       const headers = data[0].map(h => String(h).trim());
       const pkIndex = headers.indexOf(primaryKey);
       if (pkIndex === -1) return false;
 
-      for (let i = 1; i < data.length; i++) {
-        if (data[i][pkIndex] == id) {
-          sheet.deleteRow(i + 1);
-          clearCache();
-          if (typeof Logger !== 'undefined' && Logger.info) {
-            Logger.info(`[BaseRepository] Hard deleted row ${i + 1} from '${sheetName}' (${primaryKey}='${id}')`);
+      let rowDeleted = false;
+      const lock = beginLock(`lock_${sheetName}`);
+      try {
+        for (let i = 1; i < data.length; i++) {
+          if (data[i][pkIndex] == id) {
+            sheet.deleteRow(i + 1);
+            clearCache();
+            rowDeleted = true;
+
+            if (typeof AuditRepository !== 'undefined' && AuditRepository.log) {
+              AuditRepository.log({
+                module: sheetName,
+                action: typeof RepositoryConstants !== 'undefined' ? RepositoryConstants.AUDIT_ACTION.DELETE : 'DELETE',
+                oldValue: { id: id },
+                status: 'SUCCESS'
+              });
+            }
+            break;
           }
-          return true;
         }
+      } finally {
+        releaseLock(lock);
       }
 
-      return false;
+      return rowDeleted;
     }
 
     /**
-     * Batch inserts multiple entity records into sheet using a single efficient API call.
+     * Upserts a record: updates if existing matching filter/id is found, inserts otherwise.
      * 
-     * @param {Array<Object>} recordsArray - Array of entity data objects.
-     * @returns {Array<Object>} List of created entity objects.
+     * @param {Object|string|number} filterOrId 
+     * @param {Object} entityData 
+     * @returns {Object} Saved or updated record.
      */
-    function batchSave(recordsArray) {
-      if (!recordsArray || !Array.isArray(recordsArray) || recordsArray.length === 0) return [];
-      const sheet = openSheet(sheetName);
-      const data = sheet.getDataRange().getValues();
-      if (!data || data.length === 0) {
-        throw new Error(`[BaseRepository] Sheet '${sheetName}' is missing header row`);
+    function upsert(filterOrId, entityData) {
+      let existing = null;
+      if (typeof filterOrId === 'object' && filterOrId !== null) {
+        existing = findOne(filterOrId);
+      } else {
+        existing = findById(filterOrId);
       }
 
-      const headers = data[0].map(h => String(h).trim());
+      if (existing && existing[primaryKey]) {
+        return update(existing[primaryKey], entityData);
+      }
+      return insert(entityData);
+    }
+
+    /**
+     * Batch inserts multiple entity records into sheet using a single batch RPC write call.
+     * 
+     * @param {Array<Object>} recordsArray 
+     * @returns {Array<Object>} Created records.
+     */
+    function batchInsert(recordsArray) {
+      if (!recordsArray || !Array.isArray(recordsArray) || recordsArray.length === 0) return [];
+      const sheet = openSheet(sheetName);
+      const headerMap = getHeaderMap(sheetName);
+      const headers = Object.keys(headerMap);
+      if (headers.length === 0) {
+        throw new Error(`[BaseRepository] Sheet '${sheetName}' contains no header metadata`);
+      }
+
       const nowIso = typeof Utils !== 'undefined' && Utils.formatIsoDate ? Utils.formatIsoDate() : new Date().toISOString();
       const preparedRecords = [];
 
@@ -512,20 +666,65 @@ const BaseRepository = (function () {
         });
       });
 
-      const startRow = sheet.getLastRow() + 1;
-      sheet.getRange(startRow, 1, rowsToAppend.length, headers.length).setValues(rowsToAppend);
-      clearCache();
+      const lock = beginLock(`lock_${sheetName}`);
+      try {
+        const startRow = sheet.getLastRow() + 1;
+        batchWrite(sheetName, rowsToAppend, startRow, 1);
+        clearCache();
 
-      if (typeof Logger !== 'undefined' && Logger.info) {
-        Logger.info(`[BaseRepository] Batch saved ${preparedRecords.length} records into '${sheetName}'`);
+        if (typeof AuditRepository !== 'undefined' && AuditRepository.log) {
+          AuditRepository.log({
+            module: sheetName,
+            action: typeof RepositoryConstants !== 'undefined' ? RepositoryConstants.AUDIT_ACTION.INSERT : 'INSERT',
+            newValue: { count: preparedRecords.length },
+            status: 'SUCCESS'
+          });
+        }
+      } finally {
+        releaseLock(lock);
       }
+
       return preparedRecords;
     }
 
     /**
-     * Counts total records matching filter predicate.
+     * Batch updates multiple records.
      * 
-     * @param {Object|Function} [filter] - Filter condition.
+     * @param {Array<Object>} recordsArray - Objects containing primary keys.
+     * @returns {number} Updated count.
+     */
+    function batchUpdate(recordsArray) {
+      if (!recordsArray || !Array.isArray(recordsArray) || recordsArray.length === 0) return 0;
+      let count = 0;
+      recordsArray.forEach(rec => {
+        if (rec && rec[primaryKey]) {
+          const res = update(rec[primaryKey], rec);
+          if (res) count++;
+        }
+      });
+      return count;
+    }
+
+    /**
+     * Batch deletes records by primary key IDs.
+     * 
+     * @param {Array<string|number>} idsArray 
+     * @param {boolean} [hardDelete=false] 
+     * @returns {number} Deleted count.
+     */
+    function batchDelete(idsArray, hardDelete) {
+      if (!idsArray || !Array.isArray(idsArray) || idsArray.length === 0) return 0;
+      let count = 0;
+      idsArray.forEach(id => {
+        if (remove(id, hardDelete)) count++;
+      });
+      return count;
+    }
+
+    /**
+     * Counts total matching records.
+     * 
+     * @param {Object|Function} [filter] 
      * @returns {number}
      */
     function count(filter) {
@@ -539,22 +738,39 @@ const BaseRepository = (function () {
       readAll: readAll,
       clearCache: clearCache,
       findAll: findAll,
+      findWhere: findWhere,
       findById: findById,
       findOne: findOne,
+      exists: exists,
+      insert: insert,
       save: save,
       update: update,
+      delete: remove,
       remove: remove,
-      batchSave: batchSave,
-      count: count
+      upsert: upsert,
+      batchInsert: batchInsert,
+      batchSave: batchInsert,
+      batchUpdate: batchUpdate,
+      batchDelete: batchDelete,
+      count: count,
+      beginLock: function (timeoutMs) { return beginLock(`lock_${sheetName}`, timeoutMs); },
+      releaseLock: releaseLock,
+      invalidateCache: clearCache
     };
   }
 
   return {
+    openSpreadsheet: openSpreadsheet,
     openSheet: openSheet,
+    getHeaderMap: getHeaderMap,
     batchRead: batchRead,
     batchWrite: batchWrite,
-    lock: lock,
-    cache: cache,
+    beginLock: beginLock,
+    releaseLock: releaseLock,
+    getCached: getCached,
+    setCached: setCached,
+    invalidateCache: invalidateCache,
+    validateHeader: validateHeader,
     create: create
   };
 })();

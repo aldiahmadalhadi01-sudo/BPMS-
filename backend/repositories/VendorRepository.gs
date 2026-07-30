@@ -3,6 +3,7 @@
  * 
  * Manages master vendor records in MASTER_VENDOR sheet including Insurance Partners,
  * Spare Part Suppliers, Sublet Work Partners, and Paint Material Vendors.
+ * Extends BaseRepository with domain-specific Vendor operations.
  * 
  * @module VendorRepository
  */
@@ -10,8 +11,11 @@
 const VendorRepository = (function () {
   'use strict';
 
-  // Instantiate Base Repository for MASTER_VENDOR
-  const vendorRepo = BaseRepository.create(Config.SHEETS.MASTER_VENDOR, 'vendorId');
+  const sheetName = typeof Config !== 'undefined' && Config.SHEETS ? Config.SHEETS.MASTER_VENDOR : 'MASTER_VENDOR';
+
+  const vendorRepo = BaseRepository.create(sheetName, 'vendorId', {
+    cacheTtlSeconds: typeof RepositoryConstants !== 'undefined' ? RepositoryConstants.CACHE_TTL.MASTER_DATA : 3600
+  });
 
   /**
    * Finds a master vendor record by unique vendor code (e.g. 'INS-GARD-001').
@@ -77,12 +81,23 @@ const VendorRepository = (function () {
 
   return {
     // Base method delegations
+    sheetName: vendorRepo.sheetName,
+    primaryKey: vendorRepo.primaryKey,
+    readAll: vendorRepo.readAll,
     findAll: vendorRepo.findAll,
+    findWhere: vendorRepo.findWhere,
     findById: vendorRepo.findById,
     findOne: vendorRepo.findOne,
+    exists: vendorRepo.exists,
+    insert: vendorRepo.insert,
     save: vendorRepo.save,
     update: vendorRepo.update,
+    upsert: vendorRepo.upsert,
     remove: vendorRepo.remove,
+    delete: vendorRepo.remove,
+    batchInsert: vendorRepo.batchInsert,
+    batchUpdate: vendorRepo.batchUpdate,
+    batchDelete: vendorRepo.batchDelete,
     count: vendorRepo.count,
     clearCache: vendorRepo.clearCache,
 
@@ -93,3 +108,7 @@ const VendorRepository = (function () {
     searchVendors: searchVendors
   };
 })();
+
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = VendorRepository;
+}

@@ -3,6 +3,7 @@
  * 
  * Manages operational timeline data, stage duration logs, transition history (JOB_PROCESS_HISTORY),
  * variance calculations, and technician workload metrics for Gantt view rendering.
+ * Extends BaseRepository with domain-specific Timeline operations.
  * 
  * @module TimelineRepository
  */
@@ -10,9 +11,19 @@
 const TimelineRepository = (function () {
   'use strict';
 
-  const historyRepo = BaseRepository.create(Config.SHEETS.JOB_PROCESS_HISTORY, 'historyId');
-  const processRepo = BaseRepository.create(Config.SHEETS.JOB_PROCESS, 'processId');
-  const headerRepo = BaseRepository.create(Config.SHEETS.JOB_HEADER, 'jobId');
+  const sheets = typeof Config !== 'undefined' && Config.SHEETS ? Config.SHEETS : {
+    JOB_PROCESS_HISTORY: 'JOB_PROCESS_HISTORY',
+    JOB_PROCESS: 'JOB_PROCESS',
+    JOB_HEADER: 'JOB_HEADER'
+  };
+
+  const ttlTransactional = typeof RepositoryConstants !== 'undefined'
+    ? RepositoryConstants.CACHE_TTL.TRANSACTIONAL
+    : 120;
+
+  const historyRepo = BaseRepository.create(sheets.JOB_PROCESS_HISTORY, 'historyId', { cacheTtlSeconds: ttlTransactional });
+  const processRepo = BaseRepository.create(sheets.JOB_PROCESS, 'processId', { cacheTtlSeconds: ttlTransactional });
+  const headerRepo = BaseRepository.create(sheets.JOB_HEADER, 'jobId', { cacheTtlSeconds: ttlTransactional });
 
   /**
    * Retrieves timeline execution items for Gantt view across all active jobs.
@@ -26,7 +37,6 @@ const TimelineRepository = (function () {
     const activeJobIds = activeHeaders.map(j => j.jobId);
 
     const processes = processRepo.readAll().filter(p => activeJobIds.indexOf(p.jobId) !== -1);
-    const histories = historyRepo.readAll().filter(h => activeJobIds.indexOf(h.jobId) !== -1);
 
     const headerMap = {};
     activeHeaders.forEach(h => { headerMap[h.jobId] = h; });
@@ -39,12 +49,17 @@ const TimelineRepository = (function () {
 
       const job = headerMap[p.jobId] || {};
       const category = job.repairLevel || 'LIGHT';
-      const catConfig = JPCBStatus.REPAIR_CATEGORY_HOURS[category] || JPCBStatus.REPAIR_CATEGORY_HOURS.LIGHT;
-      const standardHours = catConfig[p.processCode] || Number(p.estimatedDuration || 2.0);
+      
+      let standardHours = Number(p.estimatedDuration || 2.0);
+      if (typeof JPCBStatus !== 'undefined' && JPCBStatus.REPAIR_CATEGORY_HOURS && JPCBStatus.REPAIR_CATEGORY_HOURS[category]) {
+        standardHours = JPCBStatus.REPAIR_CATEGORY_HOURS[category][p.processCode] || standardHours;
+      }
 
       const start = p.startAt || p.createdAt;
       const finish = p.finishAt || (p.isCompleted ? p.updatedAt : null);
-      const actualHours = finish ? Utils.calculateDurationHours(start, finish) : Utils.calculateDurationHours(start, new Date());
+      
+      const calcHours = typeof Utils !== 'undefined' && Utils.calculateDurationHours ? Utils.calculateDurationHours : function(s, e) { return 2.0; };
+      const actualHours = finish ? calcHours(start, finish) : calcHours(start, new Date());
       const varianceHours = actualHours - standardHours;
 
       timelineItems.push({
@@ -103,11 +118,11 @@ const TimelineRepository = (function () {
   function recordTimelineTransition(historyData) {
     if (!historyData || !historyData.jobId) return null;
 
-    const data = Utils.deepClone(historyData);
-    data.createdAt = data.createdAt || Utils.formatIsoDate();
+    const data = typeof Utils !== 'undefined' && Utils.deepClone ? Utils.deepClone(historyData) : Object.assign({}, historyData);
+    data.createdAt = data.createdAt || (typeof Utils !== 'undefined' && Utils.formatIsoDate ? Utils.formatIsoDate() : new Date().toISOString());
     data.changedAt = data.changedAt || data.createdAt;
 
-    if (data.startAt && data.finishAt) {
+    if (data.startAt && data.finishAt && typeof Utils !== 'undefined' && Utils.calculateDurationHours) {
       data.durationHours = Utils.calculateDurationHours(data.startAt, data.finishAt);
     }
 
@@ -151,3 +166,7 @@ const TimelineRepository = (function () {
     getTechnicianWorkload: getTechnicianWorkload
   };
 })();
+
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = TimelineRepository;
+}

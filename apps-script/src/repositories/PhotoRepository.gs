@@ -3,6 +3,7 @@
  * 
  * Manages database persistence for vehicle inspection and repair stage photos (JOB_PHOTO).
  * Supports creation, queries by Job ID, stage, category, metadata updates, and soft deletes.
+ * Extends BaseRepository with domain-specific Photo operations.
  * 
  * @module PhotoRepository
  */
@@ -10,7 +11,11 @@
 const PhotoRepository = (function () {
   'use strict';
 
-  const repo = BaseRepository.create(Config.SHEETS.JOB_PHOTO, 'photoId');
+  const sheetName = typeof Config !== 'undefined' && Config.SHEETS ? Config.SHEETS.JOB_PHOTO : 'JOB_PHOTO';
+
+  const repo = BaseRepository.create(sheetName, 'photoId', {
+    cacheTtlSeconds: typeof RepositoryConstants !== 'undefined' ? RepositoryConstants.CACHE_TTL.TRANSACTIONAL : 120
+  });
 
   /**
    * Creates a new photo record in the JOB_PHOTO sheet.
@@ -18,30 +23,31 @@ const PhotoRepository = (function () {
    * @param {Object} photoData
    * @returns {Object} Created photo entity.
    */
-  function create(photoData) {
-    if (!photoData.photoId) {
-      photoData.photoId = 'PHO-' + Date.now() + '-' + Math.floor(Math.random() * 1000);
+  function createPhoto(photoData) {
+    const data = typeof Utils !== 'undefined' && Utils.deepClone ? Utils.deepClone(photoData || {}) : Object.assign({}, photoData);
+    if (!data.photoId) {
+      data.photoId = 'PHO-' + Date.now() + '-' + Math.floor(Math.random() * 1000);
     }
-    const now = Utils.formatIsoDate();
+    const now = typeof Utils !== 'undefined' && Utils.formatIsoDate ? Utils.formatIsoDate() : new Date().toISOString();
     const entity = {
-      photoId: photoData.photoId,
-      jobId: photoData.jobId,
-      category: photoData.category || 'OTHER', // BEFORE_REPAIR, IN_PROGRESS, AFTER_REPAIR, QC, ACCIDENT, OTHER
-      stageCode: photoData.stageCode || '',
-      fileName: photoData.fileName || 'photo.jpg',
-      fileId: photoData.fileId || '',
-      fileUrl: photoData.fileUrl || '',
-      thumbnailUrl: photoData.thumbnailUrl || '',
-      mimeType: photoData.mimeType || 'image/jpeg',
-      fileSize: photoData.fileSize || 0,
-      description: photoData.description || '',
-      uploadedBy: photoData.uploadedBy || 'SYSTEM',
-      uploadedAt: photoData.uploadedAt || now,
+      photoId: data.photoId,
+      jobId: data.jobId,
+      category: data.category || 'OTHER', // BEFORE_REPAIR, IN_PROGRESS, AFTER_REPAIR, QC, ACCIDENT, OTHER
+      stageCode: data.stageCode || '',
+      fileName: data.fileName || 'photo.jpg',
+      fileId: data.fileId || '',
+      fileUrl: data.fileUrl || '',
+      thumbnailUrl: data.thumbnailUrl || '',
+      mimeType: data.mimeType || 'image/jpeg',
+      fileSize: data.fileSize || 0,
+      description: data.description || '',
+      uploadedBy: data.uploadedBy || 'SYSTEM',
+      uploadedAt: data.uploadedAt || now,
       updatedAt: now,
       isDeleted: false
     };
 
-    return repo.create(entity);
+    return repo.save(entity);
   }
 
   /**
@@ -103,17 +109,17 @@ const PhotoRepository = (function () {
    * @param {Object} updateData 
    * @returns {Object|null} Updated entity or null.
    */
-  function update(photoId, updateData) {
+  function updatePhoto(photoId, updateData) {
     const existing = findById(photoId);
     if (!existing) {
       throw new Error(`Photo with ID '${photoId}' not found`);
     }
 
-    const payload = Utils.deepClone(updateData);
+    const payload = typeof Utils !== 'undefined' && Utils.deepClone ? Utils.deepClone(updateData) : Object.assign({}, updateData);
     payload.photoId = photoId;
-    payload.updatedAt = Utils.formatIsoDate();
+    payload.updatedAt = typeof Utils !== 'undefined' && Utils.formatIsoDate ? Utils.formatIsoDate() : new Date().toISOString();
 
-    return repo.update('photoId', photoId, payload);
+    return repo.update(photoId, payload);
   }
 
   /**
@@ -126,11 +132,10 @@ const PhotoRepository = (function () {
     const existing = findById(photoId);
     if (!existing) return false;
 
-    repo.update('photoId', photoId, {
+    return repo.update(photoId, {
       isDeleted: true,
-      updatedAt: Utils.formatIsoDate()
-    });
-    return true;
+      updatedAt: typeof Utils !== 'undefined' && Utils.formatIsoDate ? Utils.formatIsoDate() : new Date().toISOString()
+    }) !== null;
   }
 
   /**
@@ -153,14 +158,24 @@ const PhotoRepository = (function () {
   }
 
   return {
-    create: create,
+    sheetName: repo.sheetName,
+    primaryKey: repo.primaryKey,
+    create: createPhoto,
+    save: createPhoto,
     findById: findById,
     findByJobId: findByJobId,
     findByCategory: findByCategory,
     findByStage: findByStage,
-    update: update,
+    update: updatePhoto,
     delete: deletePhoto,
+    remove: deletePhoto,
     countByJob: countByJob,
-    getAll: getAll
+    getAll: getAll,
+    readAll: getAll,
+    clearCache: repo.clearCache
   };
 })();
+
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = PhotoRepository;
+}

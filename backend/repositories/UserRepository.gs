@@ -3,6 +3,7 @@
  * 
  * Manages user accounts, credentials, role assignments, technician skills,
  * and user session state in MASTER_USER and MASTER_ROLE sheets.
+ * Extends BaseRepository with domain-specific User/Role operations.
  * 
  * @module UserRepository
  */
@@ -10,9 +11,17 @@
 const UserRepository = (function () {
   'use strict';
 
-  // Instantiate Base Repositories for MASTER_USER and MASTER_ROLE
-  const userRepo = BaseRepository.create(Config.SHEETS.MASTER_USER, 'userId');
-  const roleRepo = BaseRepository.create(Config.SHEETS.MASTER_ROLE, 'roleId');
+  // Instantiate Base Repositories for MASTER_USER and MASTER_ROLE using RepositoryConstants TTL
+  const masterUserSheet = typeof Config !== 'undefined' && Config.SHEETS ? Config.SHEETS.MASTER_USER : 'MASTER_USER';
+  const masterRoleSheet = typeof Config !== 'undefined' && Config.SHEETS ? Config.SHEETS.MASTER_ROLE : 'MASTER_ROLE';
+
+  const userRepo = BaseRepository.create(masterUserSheet, 'userId', {
+    cacheTtlSeconds: typeof RepositoryConstants !== 'undefined' ? RepositoryConstants.CACHE_TTL.MASTER_DATA : 3600
+  });
+
+  const roleRepo = BaseRepository.create(masterRoleSheet, 'roleId', {
+    cacheTtlSeconds: typeof RepositoryConstants !== 'undefined' ? RepositoryConstants.CACHE_TTL.MASTER_DATA : 3600
+  });
 
   /**
    * Finds a user by unique username (case-insensitive).
@@ -70,7 +79,6 @@ const UserRepository = (function () {
       if (roleCode) {
         matchesRole = String(userRole).toUpperCase() === String(roleCode).toUpperCase();
       } else {
-        // Default technician roles
         const techRoles = ['TECHNICIAN', 'PAINTER', 'PANEL_BEATER', 'QC_INSPECTOR', 'WORKSHOP_LEAD'];
         matchesRole = techRoles.indexOf(String(userRole).toUpperCase()) !== -1;
       }
@@ -129,12 +137,25 @@ const UserRepository = (function () {
     if (!userId || !newPassword) return null;
     const salt = Utils.generateRequestId().replace('req-', 'salt_');
     const passwordHash = Utils.hashPassword(newPassword, salt);
-    return userRepo.update(userId, {
+    
+    const updated = userRepo.update(userId, {
       passwordHash: passwordHash,
       passwordSalt: salt,
       mustChangePassword: false,
       updatedAt: Utils.formatIsoDate()
     });
+
+    if (updated && typeof AuditRepository !== 'undefined' && AuditRepository.log) {
+      AuditRepository.log({
+        userId: userId,
+        module: 'USER_MANAGEMENT',
+        action: 'UPDATE_PASSWORD',
+        status: 'SUCCESS',
+        remarks: 'User password updated successfully'
+      });
+    }
+
+    return updated;
   }
 
   /**
@@ -171,16 +192,34 @@ const UserRepository = (function () {
     const safeUser = Utils.deepClone(created);
     delete safeUser.passwordHash;
     delete safeUser.passwordSalt;
+
+    if (typeof AuditRepository !== 'undefined' && AuditRepository.log) {
+      AuditRepository.log({
+        module: 'USER_MANAGEMENT',
+        action: 'CREATE_USER',
+        newValue: { userId: created.userId, username: created.username },
+        status: 'SUCCESS'
+      });
+    }
+
     return safeUser;
   }
 
   return {
     // Base method delegations
+    sheetName: userRepo.sheetName,
+    primaryKey: userRepo.primaryKey,
+    readAll: userRepo.readAll,
     findAll: userRepo.findAll,
+    findWhere: userRepo.findWhere,
     findById: userRepo.findById,
     findOne: userRepo.findOne,
+    exists: userRepo.exists,
+    insert: userRepo.insert,
+    save: createUser,
     update: userRepo.update,
     remove: userRepo.remove,
+    delete: userRepo.remove,
     count: userRepo.count,
     clearCache: userRepo.clearCache,
 
@@ -197,3 +236,7 @@ const UserRepository = (function () {
     createUser: createUser
   };
 })();
+
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = UserRepository;
+}

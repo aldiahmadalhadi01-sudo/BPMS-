@@ -3,6 +3,7 @@
  * 
  * Manages database persistence for vehicle documents, estimates, insurance claim forms,
  * invoices, SPK, and registration certificates (JOB_DOCUMENT).
+ * Extends BaseRepository with domain-specific Document operations.
  * 
  * @module DocumentRepository
  */
@@ -10,7 +11,11 @@
 const DocumentRepository = (function () {
   'use strict';
 
-  const repo = BaseRepository.create(Config.SHEETS.JOB_DOCUMENT, 'docId');
+  const sheetName = typeof Config !== 'undefined' && Config.SHEETS ? Config.SHEETS.JOB_DOCUMENT : 'JOB_DOCUMENT';
+
+  const repo = BaseRepository.create(sheetName, 'docId', {
+    cacheTtlSeconds: typeof RepositoryConstants !== 'undefined' ? RepositoryConstants.CACHE_TTL.TRANSACTIONAL : 120
+  });
 
   /**
    * Creates a new document record in the JOB_DOCUMENT sheet.
@@ -18,30 +23,31 @@ const DocumentRepository = (function () {
    * @param {Object} docData 
    * @returns {Object} Created document entity.
    */
-  function create(docData) {
-    if (!docData.docId) {
-      docData.docId = 'DOC-' + Date.now() + '-' + Math.floor(Math.random() * 1000);
+  function createDoc(docData) {
+    const data = typeof Utils !== 'undefined' && Utils.deepClone ? Utils.deepClone(docData || {}) : Object.assign({}, docData);
+    if (!data.docId) {
+      data.docId = 'DOC-' + Date.now() + '-' + Math.floor(Math.random() * 1000);
     }
-    const now = Utils.formatIsoDate();
+    const now = typeof Utils !== 'undefined' && Utils.formatIsoDate ? Utils.formatIsoDate() : new Date().toISOString();
     const entity = {
-      docId: docData.docId,
-      jobId: docData.jobId,
-      docCategory: docData.docCategory || 'OTHER', // ESTIMATE, INSURANCE_CLAIM, INVOICE, SPK, WORK_ORDER, KTP_STNK, OTHER
-      docName: docData.docName || docData.fileName || 'document.pdf',
-      fileName: docData.fileName || docData.docName || 'document.pdf',
-      fileId: docData.fileId || '',
-      fileUrl: docData.fileUrl || '',
-      thumbnailUrl: docData.thumbnailUrl || '',
-      mimeType: docData.mimeType || 'application/pdf',
-      fileSize: docData.fileSize || 0,
-      description: docData.description || '',
-      uploadedBy: docData.uploadedBy || 'SYSTEM',
-      uploadedAt: docData.uploadedAt || now,
+      docId: data.docId,
+      jobId: data.jobId,
+      docCategory: data.docCategory || 'OTHER', // ESTIMATE, INSURANCE_CLAIM, INVOICE, SPK, WORK_ORDER, KTP_STNK, OTHER
+      docName: data.docName || data.fileName || 'document.pdf',
+      fileName: data.fileName || data.docName || 'document.pdf',
+      fileId: data.fileId || '',
+      fileUrl: data.fileUrl || '',
+      thumbnailUrl: data.thumbnailUrl || '',
+      mimeType: data.mimeType || 'application/pdf',
+      fileSize: data.fileSize || 0,
+      description: data.description || '',
+      uploadedBy: data.uploadedBy || 'SYSTEM',
+      uploadedAt: data.uploadedAt || now,
       updatedAt: now,
       isDeleted: false
     };
 
-    return repo.create(entity);
+    return repo.save(entity);
   }
 
   /**
@@ -90,17 +96,17 @@ const DocumentRepository = (function () {
    * @param {Object} updateData 
    * @returns {Object|null} Updated entity or null.
    */
-  function update(docId, updateData) {
+  function updateDoc(docId, updateData) {
     const existing = findById(docId);
     if (!existing) {
       throw new Error(`Document with ID '${docId}' not found`);
     }
 
-    const payload = Utils.deepClone(updateData);
+    const payload = typeof Utils !== 'undefined' && Utils.deepClone ? Utils.deepClone(updateData) : Object.assign({}, updateData);
     payload.docId = docId;
-    payload.updatedAt = Utils.formatIsoDate();
+    payload.updatedAt = typeof Utils !== 'undefined' && Utils.formatIsoDate ? Utils.formatIsoDate() : new Date().toISOString();
 
-    return repo.update('docId', docId, payload);
+    return repo.update(docId, payload);
   }
 
   /**
@@ -113,11 +119,10 @@ const DocumentRepository = (function () {
     const existing = findById(docId);
     if (!existing) return false;
 
-    repo.update('docId', docId, {
+    return repo.update(docId, {
       isDeleted: true,
-      updatedAt: Utils.formatIsoDate()
-    });
-    return true;
+      updatedAt: typeof Utils !== 'undefined' && Utils.formatIsoDate ? Utils.formatIsoDate() : new Date().toISOString()
+    }) !== null;
   }
 
   /**
@@ -140,13 +145,23 @@ const DocumentRepository = (function () {
   }
 
   return {
-    create: create,
+    sheetName: repo.sheetName,
+    primaryKey: repo.primaryKey,
+    create: createDoc,
+    save: createDoc,
     findById: findById,
     findByJobId: findByJobId,
     findByCategory: findByCategory,
-    update: update,
+    update: updateDoc,
     delete: deleteDocument,
+    remove: deleteDocument,
     countByJob: countByJob,
-    getAll: getAll
+    getAll: getAll,
+    readAll: getAll,
+    clearCache: repo.clearCache
   };
 })();
+
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = DocumentRepository;
+}

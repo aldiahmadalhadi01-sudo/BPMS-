@@ -3,6 +3,7 @@
  * 
  * Manages vehicle records (MASTER_VEHICLE) and associated customer records
  * (MASTER_CUSTOMER), enabling plate lookup, VIN search, and owner linking.
+ * Extends BaseRepository with domain-specific Vehicle operations.
  * 
  * @module VehicleRepository
  */
@@ -10,9 +11,16 @@
 const VehicleRepository = (function () {
   'use strict';
 
-  // Instantiate Base Repositories for MASTER_VEHICLE and MASTER_CUSTOMER
-  const vehicleRepo = BaseRepository.create(Config.SHEETS.MASTER_VEHICLE, 'vehicleId');
-  const customerRepo = BaseRepository.create(Config.SHEETS.MASTER_CUSTOMER, 'customerId');
+  const vehicleSheet = typeof Config !== 'undefined' && Config.SHEETS ? Config.SHEETS.MASTER_VEHICLE : 'MASTER_VEHICLE';
+  const customerSheet = typeof Config !== 'undefined' && Config.SHEETS ? Config.SHEETS.MASTER_CUSTOMER : 'MASTER_CUSTOMER';
+
+  const vehicleRepo = BaseRepository.create(vehicleSheet, 'vehicleId', {
+    cacheTtlSeconds: typeof RepositoryConstants !== 'undefined' ? RepositoryConstants.CACHE_TTL.MASTER_DATA : 3600
+  });
+
+  const customerRepo = BaseRepository.create(customerSheet, 'customerId', {
+    cacheTtlSeconds: typeof RepositoryConstants !== 'undefined' ? RepositoryConstants.CACHE_TTL.MASTER_DATA : 3600
+  });
 
   /**
    * Normalizes license plate string by removing spaces and dashes.
@@ -78,7 +86,7 @@ const VehicleRepository = (function () {
    */
   function upsertVehicle(vehicleData) {
     if (!vehicleData) throw new Error('[VehicleRepository] Vehicle data is required');
-    const data = Utils.deepClone(vehicleData);
+    const data = typeof Utils !== 'undefined' && Utils.deepClone ? Utils.deepClone(vehicleData) : Object.assign({}, vehicleData);
 
     let existing = null;
     if (data.policePlate || data.plateNumber) {
@@ -89,10 +97,14 @@ const VehicleRepository = (function () {
     }
 
     if (existing) {
-      Logger.info(`[VehicleRepository] Vehicle found for update: '${existing.vehicleId}'`);
+      if (typeof Logger !== 'undefined' && Logger.info) {
+        Logger.info(`[VehicleRepository] Vehicle found for update: '${existing.vehicleId}'`);
+      }
       return vehicleRepo.update(existing.vehicleId, data);
     } else {
-      Logger.info(`[VehicleRepository] Creating new vehicle record for plate '${data.policePlate}'`);
+      if (typeof Logger !== 'undefined' && Logger.info) {
+        Logger.info(`[VehicleRepository] Creating new vehicle record for plate '${data.policePlate}'`);
+      }
       data.status = data.status || 'ACTIVE';
       return vehicleRepo.save(data);
     }
@@ -132,7 +144,7 @@ const VehicleRepository = (function () {
    */
   function saveCustomer(customerData) {
     if (!customerData) throw new Error('[VehicleRepository] Customer data required');
-    const data = Utils.deepClone(customerData);
+    const data = typeof Utils !== 'undefined' && Utils.deepClone ? Utils.deepClone(customerData) : Object.assign({}, customerData);
 
     if (data.customerId) {
       const updated = customerRepo.update(data.customerId, data);
@@ -152,12 +164,23 @@ const VehicleRepository = (function () {
 
   return {
     // Base method delegations
+    sheetName: vehicleRepo.sheetName,
+    primaryKey: vehicleRepo.primaryKey,
+    readAll: vehicleRepo.readAll,
     findAll: vehicleRepo.findAll,
+    findWhere: vehicleRepo.findWhere,
     findById: vehicleRepo.findById,
     findOne: vehicleRepo.findOne,
+    exists: vehicleRepo.exists,
+    insert: vehicleRepo.insert,
     save: vehicleRepo.save,
     update: vehicleRepo.update,
+    upsert: vehicleRepo.upsert,
     remove: vehicleRepo.remove,
+    delete: vehicleRepo.remove,
+    batchInsert: vehicleRepo.batchInsert,
+    batchUpdate: vehicleRepo.batchUpdate,
+    batchDelete: vehicleRepo.batchDelete,
     count: vehicleRepo.count,
     clearCache: vehicleRepo.clearCache,
 
@@ -171,3 +194,7 @@ const VehicleRepository = (function () {
     saveCustomer: saveCustomer
   };
 })();
+
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = VehicleRepository;
+}
